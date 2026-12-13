@@ -1,0 +1,52 @@
+#!/bin/sh
+# Arranca un programa de TopoPro Suite en el servidor (lo llama systemd: topopro-app@<programa>.service).
+#   topopro-app playout|schedule|titles|break|director|core
+#
+# Los que tienen ventana corren en su propia pantalla virtual (Xvnc). Esa pantalla escucha sólo en
+# /var/lib/topopro/vnc/<programa>.sock (permiso 600, usuario topopro): se la ve desde el navegador
+# a través del portal (topopro_portal.py), nunca directo desde la red.
+set -eu
+APP="${1:?falta el programa}"
+BASE="${TOPOPRO_BASE:-/opt/topopro}"
+DATOS="${TOPOPRO_DATA:-/var/lib/topopro}"
+PY="$BASE/venv/bin/python"
+PANTALLA="${TOPOPRO_PANTALLA:-1600x900}"
+
+case "$APP" in
+    playout)  N=11; SCRIPT=TopoPro_Playout.py ;;
+    schedule) N=12; SCRIPT=topopro_schedule.py ;;
+    titles)   N=13; SCRIPT=TopoPro_Titles.py ;;
+    break)    N=14; SCRIPT=TopoPro_Break.py ;;
+    director) N=15; SCRIPT=topopro_director.py ;;
+    core)     cd "$BASE/suite"; exec "$PY" core_launcher.py ;;
+    *) echo "Programa desconocido: $APP" >&2; exit 2 ;;
+esac
+
+cd "$BASE/suite"
+mkdir -p "$DATOS/vnc"
+chmod 700 "$DATOS/vnc"
+SOCK="$DATOS/vnc/$APP.sock"
+rm -f "$SOCK"
+
+# Pantalla virtual con servidor VNC adentro. -nolisten: ni TCP ni el socket abstracto de Linux, sólo el
+# /tmp/.X11-unix del servicio (PrivateTmp): ningún otro usuario de la máquina puede abrir esta pantalla.
+Xvnc ":$N" -geometry "$PANTALLA" -depth 24 -rfbunixpath "$SOCK" \
+     -SecurityTypes None -AlwaysShared -AcceptSetDesktopSize -nolisten tcp -nolisten local \
+     -desktop "TopoPro $APP" >/dev/null 2>&1 &
+XVNC=$!
+export DISPLAY=":$N"
+i=0
+until [ -S "/tmp/.X11-unix/X$N" ]; do
+    i=$((i + 1))
+    if [ "$i" -gt 100 ] || ! kill -0 "$XVNC" 2>/dev/null; then
+        echo "No arrancó la pantalla virtual (Xvnc :$N)" >&2
+        exit 1
+    fi
+    sleep 0.1
+done
+
+# Administrador de ventanas: barras de título para mover los diálogos y ventanas principales maximizadas.
+openbox --config-file "$BASE/linux/openbox-rc.xml" >/dev/null 2>&1 &
+
+# Director va sin --minimizado: en el servidor su ventana es lo que se ve en el portal.
+exec "$PY" "$SCRIPT"

@@ -1,0 +1,61 @@
+TOPOPRO ENGINE SIN PANTALLA (LINUX) + PANEL WEB
+================================================
+
+Es el mismo motor de TopoPro_Engine_Grupo3, sin ventana, con un panel web para manejarlo
+desde cualquier navegador (PC, notebook, celular). Playout, Switch y Titles lo siguen
+manejando igual que siempre, por la API (puerto 8088).
+
+INSTALAR / ACTUALIZAR
+  Lo normal es instalar todo junto (Engine + suite) con el comando de README.md.
+  Sólo el Engine, desde una copia de esta carpeta en el servidor:
+    sudo sh instalar_engine_debian.sh
+  Al terminar muestra la dirección del panel, la contraseña inicial y en qué renderiza
+  ("llvmpipe" = sin placa de video, todo por procesador).
+
+PANEL
+  http://IP-DEL-SERVIDOR:8100/      usuario: admin
+  La contraseña inicial queda en /var/lib/topopro-engine/panel_clave_inicial.txt.
+  Cambiala en Configurar (mínimo 8 caracteres): el archivo se borra y se cierran las otras sesiones.
+  Olvidaste la contraseña: en el servidor
+    sudo systemctl stop topopro-engine
+    sudo sed -i 's/"hash": "[^"]*"/"hash": ""/' /var/lib/topopro-engine/engine_config.json
+    sudo systemctl start topopro-engine      (genera una nueva en panel_clave_inicial.txt)
+
+  En el panel: preview y programa en vivo, entradas con miniatura (clic = preview, doble clic
+  o "Al aire" = corte), corte/fundido/transiciones 1-4, stingers, FTB, L de publicidad,
+  overlays 1-2, play/pausa, loop, mute, volumen master con vúmetro, stream / grabación / NDI,
+  y para agregar entradas: subir archivos al servidor, señales en vivo (SRT, RTMP, HLS, UDP),
+  títulos HTML por URL, capturadoras (V4L2), fuentes NDI y colores.
+
+FORMATO Y RENDIMIENTO
+  Arranca en 480p25 (854x480, panorámico): es el más liviano, para equipos chicos.
+  Arriba en el panel se ve "fps · ms": los ms tienen que quedar por debajo de 40 (a 25 fps).
+  A 480p la calidad del stream queda en 2000 kbps (se cambia en Configurar; 1500–2500 está bien).
+  Subí los videos ya en 480p o 720p: abrir un 1080p cuesta lo mismo aunque la salida sea 480p.
+  Para cambiar el formato:
+    sudo nano /etc/default/topopro-engine     → ENGINE_ARGS="--format 720p25"
+    sudo systemctl restart topopro-engine
+  Si la pastilla de fps se pone roja, volvé al formato anterior.
+
+DESDE AFUERA DE LA RED (Cloudflare Tunnel)
+  En la configuración de tu túnel (cloudflared), antes de la regla 404:
+    - hostname: engine.TU-DOMINIO
+      service: http://127.0.0.1:8100
+  y el CNAME "engine" en Cloudflare al mismo túnel. Recomendado: en /etc/default/topopro-engine
+  agregá --panel-host 127.0.0.1 para que el panel solo se pueda abrir por el túnel (https).
+  No abras el 8100 en el router.
+
+NDI EN LINUX (opcional)
+  Bajá el NDI SDK para Linux de ndi.video, copiá lib/x86_64-linux-gnu/libndi.so.6 a
+  /usr/local/lib/ y ejecutá sudo ldconfig. Reiniciá el servicio.
+
+LO QUE TODAVÍA NO HACE EN LINUX
+  - El audio de las capturadoras USB/PCIe (el video sí). El audio llega bien por SRT/RTMP/NDI
+    o desde archivos.
+  - Salida a pantalla (no hay pantalla) y monitor de audio local (no hay parlantes).
+  - Placas DeckLink.
+
+ÚTIL EN EL SERVIDOR
+  journalctl -u topopro-engine -f          lo que va pasando
+  sudo systemctl restart topopro-engine    reiniciar
+  /var/lib/topopro-engine/                 configuración, archivos subidos (media/), grabaciones (Videos/)

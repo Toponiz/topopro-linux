@@ -1,0 +1,30 @@
+[Unit]
+Description=TopoPro Engine sin pantalla (panel web en el puerto 8100)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=topopro-engine
+Group=topopro-engine
+WorkingDirectory=/opt/topopro-engine
+Environment=TOPOPRO_ENGINE_DATA=/var/lib/topopro-engine
+Environment=HOME=/var/lib/topopro-engine
+Environment=QT_QPA_PLATFORM=xcb
+# Las páginas de títulos (Chromium) sin su sandbox: el servicio ya corre con un usuario propio y sin privilegios.
+Environment=QTWEBENGINE_DISABLE_SANDBOX=1
+# Opciones del motor (formato, puertos): /etc/default/topopro-engine
+EnvironmentFile=-/etc/default/topopro-engine
+# Xvfb es una pantalla virtual: Qt la necesita para OpenGL y los títulos HTML.
+ExecStart=/usr/bin/xvfb-run -a -s "-screen 0 1920x1080x24 -nolisten tcp" /opt/topopro-engine/venv/bin/python /opt/topopro-engine/TopoPro_Engine_Linux.py $ENGINE_ARGS
+Restart=always
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=20
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ReadWritePaths=/var/lib/topopro-engine
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,15 @@
+{
+  "style": "franjas",
+  "logo": "",
+  "text": "TOPOPRO",
+  "accent": "TV",
+  "colors": [
+    "#ff3b3b",
+    "#f3b400",
+    "#00cda5",
+    "#9346ff",
+    "#83c913"
+  ],
+  "panel": "#f7f8fa",
+  "sound": true
+}

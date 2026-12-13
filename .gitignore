@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.log
+*.tmp
+.topopro_secret.json
+*_clave_inicial.txt
+suite.nueva/

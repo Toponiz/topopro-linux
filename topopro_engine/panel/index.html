@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TopoPro Engine · Panel</title>
+<style>
+:root{--bg:#07111F;--panel:#0E1B2D;--panel2:#13233A;--border:#263950;--text:#F1F5F9;--muted:#9FB0C3;
+--cyan:#18C8F4;--green:#25DB72;--red:#FF4B55;--yellow:#F6C344;--radius:12px}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input,select{font:inherit;color:inherit}
+button{background:var(--panel2);border:1px solid var(--border);border-radius:9px;padding:8px 12px;cursor:pointer;
+transition:background .15s,border-color .15s,transform .05s}
+button:hover{border-color:var(--cyan)}
+button:active{transform:translateY(1px)}
+button.on{background:rgba(24,200,244,.18);border-color:var(--cyan);color:#fff}
+button.live{background:rgba(255,75,85,.2);border-color:var(--red)}
+button.big{padding:12px 18px;font-weight:700;letter-spacing:.04em}
+button.cut{background:var(--red);border-color:var(--red);color:#fff}
+button.go{background:var(--cyan);border-color:var(--cyan);color:#041018;font-weight:700}
+button:disabled{opacity:.5;cursor:default}
+input,select{background:#0A1626;border:1px solid var(--border);border-radius:9px;padding:8px 10px;width:100%}
+input:focus,select:focus{outline:none;border-color:var(--cyan)}
+label{display:block;color:var(--muted);font-size:12px;margin:8px 0 4px}
+.hidden{display:none!important}
+/* login */
+#login{min-height:100vh;display:grid;place-items:center;padding:16px}
+.card{background:linear-gradient(160deg,rgba(24,200,244,.08),rgba(14,27,45,.95));border:1px solid var(--border);
+border-radius:18px;padding:28px;width:min(380px,100%);box-shadow:0 20px 60px rgba(0,0,0,.45)}
+.brand{font-weight:800;font-size:20px;letter-spacing:.02em}.brand b{color:var(--cyan)}
+.sub{color:var(--muted);margin:4px 0 16px}
+.error{color:var(--red);min-height:20px;margin-top:8px;font-size:13px}
+/* app */
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--border);
+background:rgba(14,27,45,.85);position:sticky;top:0;z-index:5;backdrop-filter:blur(8px);flex-wrap:wrap}
+header .grow{flex:1}
+.pill{font-size:12px;color:var(--muted);background:var(--panel2);border:1px solid var(--border);border-radius:99px;padding:3px 10px;white-space:nowrap}
+.pill.bad{color:var(--red);border-color:var(--red)}
+main{padding:14px 16px;display:grid;gap:14px;max-width:1500px;margin:0 auto}
+.box{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:12px}
+.box h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 10px;font-weight:600}
+.monitors{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.mon{position:relative;aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden;border:2px solid var(--border)}
+.mon.pgm{border-color:var(--red)}.mon.pvw{border-color:var(--green)}
+.mon canvas{width:100%;height:100%;display:block}
+.mon .tag{position:absolute;left:8px;top:8px;font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px;background:rgba(0,0,0,.6)}
+.mon.pgm .tag{color:var(--red)}.mon.pvw .tag{color:var(--green)}
+.mon .name{position:absolute;left:8px;bottom:8px;right:8px;font-size:12px;color:#fff;text-shadow:0 1px 3px #000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.sep{width:1px;align-self:stretch;background:var(--border);margin:0 4px}
+.inputs{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.tile{background:var(--panel2);border:2px solid var(--border);border-radius:10px;padding:6px;cursor:pointer;user-select:none}
+.tile.pvw{border-color:var(--green)}.tile.pgm{border-color:var(--red)}
+.tile .thumb{aspect-ratio:16/9;background:#000;border-radius:6px;width:100%;display:block}
+.tile .t{display:flex;gap:6px;align-items:center;margin:6px 2px 4px;font-size:13px}
+.tile .n{background:var(--bg);border-radius:5px;padding:0 6px;font-weight:700;font-size:12px}
+.tile .title{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .st{font-size:11px;color:var(--muted)}
+.tile .st.err{color:var(--red)}
+.tile .acts{display:flex;gap:4px;flex-wrap:wrap}
+.tile .acts button{padding:3px 7px;font-size:12px;border-radius:6px}
+.bar{height:4px;background:var(--bg);border-radius:3px;overflow:hidden;margin:4px 0}
+.bar i{display:block;height:100%;background:var(--cyan);width:0}
+.vu{display:flex;gap:3px;height:120px;align-items:flex-end}
+.vu span{width:10px;background:var(--bg);height:100%;border-radius:3px;position:relative;overflow:hidden}
+.vu span i{position:absolute;bottom:0;left:0;right:0;background:linear-gradient(to top,var(--green),var(--yellow) 75%,var(--red))}
+.cols{display:grid;grid-template-columns:2fr 1fr;gap:14px}
+.tabs{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+.files{max-height:220px;overflow:auto;border:1px solid var(--border);border-radius:9px}
+.files div{display:flex;gap:8px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--border)}
+.files div:last-child{border-bottom:0}
+.files span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.files small{color:var(--muted)}
+.prog{height:6px;background:var(--bg);border-radius:4px;overflow:hidden;margin-top:6px}
+.prog i{display:block;height:100%;width:0;background:var(--cyan);transition:width .2s}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--border);
+padding:10px 16px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;z-index:20}
+#toast.show{opacity:1}#toast.bad{border-color:var(--red)}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:14px;padding:20px;width:min(420px,92vw)}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+@media (max-width:900px){.cols{grid-template-columns:1fr}.monitors{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<section id="login">
+  <form class="card" id="loginForm">
+    <div class="brand">TopoPro <b>Engine</b></div>
+    <div class="sub">Panel de control del motor</div>
+    <label for="u">Usuario</label><input id="u" autocomplete="username" required>
+    <label for="p">Contraseña</label><input id="p" type="password" autocomplete="current-password" required>
+    <div class="error" id="loginError"></div>
+    <button class="go big" style="width:100%;margin-top:8px">Entrar</button>
+  </form>
+</section>
+
+<section id="app" class="hidden">
+  <header>
+    <div class="brand">TopoPro <b>Engine</b></div>
+    <span class="pill" id="fmt">—</span>
+    <span class="pill" id="fps">—</span>
+    <div class="grow"></div>
+    <button id="bStream" data-f="StartStopStreaming">● Stream</button>
+    <button id="bRecord" data-f="StartStopRecording">● Grabar</button>
+    <button id="bNdi" data-f="StartStopExternal">NDI</button>
+    <div class="sep"></div>
+    <button id="bConfig">Configurar</button>
+    <button id="bLogout">Salir</button>
+  </header>
+  <main>
+    <div class="monitors">
+      <div class="mon pvw"><canvas id="cPvw" width="640" height="360"></canvas><span class="tag">PREVIEW</span><span class="name" id="nPvw"></span></div>
+      <div class="mon pgm"><canvas id="cPgm" width="640" height="360"></canvas><span class="tag">PROGRAMA</span><span class="name" id="nPgm"></span></div>
+    </div>
+
+    <div class="box">
+      <div class="row">
+        <button class="big cut" data-f="Cut">CORTE</button>
+        <button class="big" data-f="Fade">FUNDIDO</button>
+        <span id="trans" class="row"></span>
+        <div class="sep"></div>
+        <span id="stingers" class="row"></span>
+        <div class="sep"></div>
+        <button id="bFtb" data-f="FadeToBlack">FTB</button>
+        <button id="bLbar" data-f="LBar">L publicidad</button>
+        <button data-f="OverlayInputAllOff">Overlays fuera</button>
+      </div>
+    </div>
+
+    <div class="cols">
+      <div class="box">
+        <h2>Entradas</h2>
+        <div class="inputs" id="inputs"></div>
+      </div>
+      <div style="display:grid;gap:14px;align-content:start">
+        <div class="box">
+          <h2>Audio master</h2>
+          <div class="row" style="align-items:flex-end">
+            <div class="vu"><span><i id="vuL"></i></span><span><i id="vuR"></i></span></div>
+            <div style="flex:1">
+              <label for="mvol">Volumen <span id="mvolTxt"></span></label>
+              <input type="range" id="mvol" min="0" max="100">
+              <button id="bMute" data-f="MasterAudio" style="margin-top:8px">Silenciar</button>
+            </div>
+          </div>
+        </div>
+        <div class="box">
+          <h2>Agregar entrada</h2>
+          <div class="tabs" id="addTabs">
+            <button data-tab="tFile" class="on">Archivo</button>
+            <button data-tab="tUrl">Señal / URL</button>
+            <button data-tab="tDev">Capturadora · NDI</button>
+            <button data-tab="tColor">Color</button>
+          </div>
+          <div id="tFile">
+            <div class="files" id="files"></div>
+            <label for="up">Subir al servidor (video, imagen, título HTML)</label>
+            <input type="file" id="up" multiple>
+            <div class="prog"><i id="upProg"></i></div>
+          </div>
+          <div id="tUrl" class="hidden">
+            <label for="urlKind">Tipo</label>
+            <select id="urlKind"><option value="Stream">Video en vivo (SRT, RTMP, HLS, UDP…)</option>
+              <option value="Browser">Título HTML (URL)</option><option value="Web">Página web</option></select>
+            <label for="url">Dirección</label><input id="url" placeholder="srt://0.0.0.0:9000?mode=listener">
+            <button class="go" id="addUrl" style="margin-top:10px">Agregar</button>
+          </div>
+          <div id="tDev" class="hidden">
+            <button id="scanDev">Buscar dispositivos</button>
+            <div class="files" id="devs" style="margin-top:8px"></div>
+          </div>
+          <div id="tColor" class="hidden">
+            <label for="col">Color</label><input type="color" id="col" value="#000000" style="height:42px">
+            <button class="go" id="addColor" style="margin-top:10px">Agregar</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</section>
+
+<dialog id="dlgConfig">
+  <h3 style="margin-top:0">Configurar</h3>
+  <label for="sUrl">Stream principal · servidor (rtmp://…)</label><input id="sUrl">
+  <label for="sKey">Clave de stream (se guarda; no se muestra)</label><input id="sKey" type="password" placeholder="(sin cambiar)">
+  <label for="sKbps">Calidad del video en kbps (480p: 1500–2500 · 720p: 3000–4500 · 1080p: 4500–6000)</label>
+  <input id="sKbps" type="number" min="300" max="20000" step="100">
+  <div class="row" style="margin-top:10px"><button class="go" id="saveStream">Guardar stream</button></div>
+  <hr style="border-color:var(--border);margin:16px 0">
+  <label for="pOld">Contraseña actual</label><input id="pOld" type="password" autocomplete="current-password">
+  <label for="pNew">Contraseña nueva (mínimo 8)</label><input id="pNew" type="password" autocomplete="new-password">
+  <div class="row" style="margin-top:10px"><button class="go" id="savePass">Cambiar contraseña</button>
+    <div style="flex:1"></div><button id="closeCfg">Cerrar</button></div>
+</dialog>
+
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const H = {"Content-Type": "application/json", "X-TopoPro": "1"};
+let state = null, running = false, thumbAtlas = null, thumbInfo = null;
+
+function toast(msg, bad) {
+  const t = $("#toast"); t.textContent = msg; t.className = "show" + (bad ? " bad" : "");
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.className = "", 2600);
+}
+async function post(path, body) {
+  const r = await fetch(path, {method: "POST", headers: H, body: JSON.stringify(body || {})});
+  if (r.status === 401 && path !== "/login") { showLogin(); throw new Error("sesión"); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || ("error " + r.status));
+  return data;
+}
+async function fn(Function, extra) {
+  try { await post("/funcion", Object.assign({Function}, extra || {})); refresh(); }
+  catch (e) { if (e.message !== "sesión") toast(e.message, true); }
+}
+
+// ---- login ----
+function showLogin() { running = false; $("#app").classList.add("hidden"); $("#login").classList.remove("hidden"); }
+function showApp() { $("#login").classList.add("hidden"); $("#app").classList.remove("hidden"); if (!running) { running = true; loop(); monitorLoop(); thumbLoop(); loadFiles(); } }
+$("#loginForm").addEventListener("submit", async ev => {
+  ev.preventDefault(); $("#loginError").textContent = "";
+  try { await post("/login", {usuario: $("#u").value, clave: $("#p").value}); $("#p").value = ""; showApp(); }
+  catch (e) { $("#loginError").textContent = e.message === "demasiados" ? "Demasiados intentos: esperá unos minutos." : "Usuario o contraseña incorrectos."; }
+});
+$("#bLogout").onclick = async () => { try { await post("/salir"); } catch (e) {} showLogin(); };
+
+// ---- estado ----
+async function refresh() {
+  const r = await fetch("/estado", {cache: "no-store"});
+  if (r.status === 401) { showLogin(); return; }
+  state = await r.json(); render();
+}
+async function loop() { while (running) { try { await refresh(); } catch (e) {} await sleep(500); } }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const byNumber = n => state && state.inputs.find(i => i.number === n);
+const time = s => { s = Math.max(0, Math.floor(s)); return `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`; };
+const vuPct = db => Math.max(0, Math.min(100, (db + 60) / 60 * 100));
+
+function render() {
+  const s = state;
+  $("#fmt").textContent = s.format;
+  const slow = s.render.tickMsMax > 1000 / (parseFloat(s.format.replace(/^\d+p/, "")) || 25);
+  $("#fps").textContent = `${s.render.fps.toFixed(1)} fps · ${s.render.tickMs.toFixed(1)} ms`;
+  $("#fps").classList.toggle("bad", slow || s.render.errors > 0);
+  const out = s.outputs;
+  const streaming = Object.keys(out).some(k => k.startsWith("stream") && out[k]);
+  $("#bStream").className = streaming ? "live" : ""; $("#bRecord").className = out.record ? "live" : "";
+  $("#bNdi").className = out.ndi ? "on" : "";
+  $("#bStream").title = Object.entries(out).filter(([k, v]) => k.startsWith("stream") && v).map(([k, v]) => k + ": " + v).join("\n");
+  $("#bFtb").className = s.fadeToBlack ? "live" : ""; $("#bLbar").className = s.lbar ? "on" : "";
+  $("#nPvw").textContent = (byNumber(s.preview) || {}).title || ""; $("#nPgm").textContent = (byNumber(s.program) || {}).title || "";
+  $("#vuL").style.height = vuPct(s.master.vu[0]) + "%"; $("#vuR").style.height = vuPct(s.master.vu[1]) + "%";
+  if (document.activeElement !== $("#mvol")) $("#mvol").value = s.master.volume;
+  $("#mvolTxt").textContent = s.master.volume + "%";
+  $("#bMute").className = s.master.muted ? "live" : ""; $("#bMute").textContent = s.master.muted ? "Silenciado" : "Silenciar";
+  renderTransitions(); renderInputs();
+}
+function renderTransitions() {
+  const box = $("#trans"), sig = JSON.stringify(state.transitions);
+  if (box.dataset.sig !== sig) {
+    box.dataset.sig = sig; box.replaceChildren();
+    state.transitions.forEach((t, i) => {
+      const b = document.createElement("button");
+      b.textContent = `${state.effects[t.effect] || t.effect} ${t.ms} ms`; b.onclick = () => fn("Transition" + (i + 1));
+      box.append(b);
+    });
+  }
+  const st = $("#stingers"), ssig = JSON.stringify(state.stingers);
+  if (st.dataset.sig !== ssig) {
+    st.dataset.sig = ssig; st.replaceChildren();
+    state.stingers.forEach((name, i) => {
+      if (!name) return;
+      const b = document.createElement("button"); b.textContent = "Stinger " + (i + 1); b.title = name;
+      b.onclick = () => fn("Stinger" + (i + 1)); st.append(b);
+    });
+  }
+}
+function tileFor(item) {
+  const el = document.createElement("div"); el.className = "tile"; el.dataset.n = item.number;
+  el.innerHTML = `<canvas class="thumb" width="160" height="90"></canvas>
+    <div class="t"><span class="n"></span><span class="title"></span></div>
+    <div class="bar"><i></i></div><div class="st"></div>
+    <div class="acts">
+      <button data-a="air" title="Al aire con corte">Al aire</button>
+      <button data-a="play">▶</button><button data-a="loop">Loop</button><button data-a="mute">🔇</button>
+      <button data-a="ov1">OV1</button><button data-a="ov2">OV2</button><button data-a="del" title="Quitar">✕</button>
+    </div>`;
+  el.addEventListener("click", ev => {
+    const a = ev.target.closest("button")?.dataset.a, key = byNumber(+el.dataset.n)?.key;
+    if (!key) return;
+    if (!a) return fn("PreviewInput", {Input: key});
+    ev.stopPropagation();
+    if (a === "air") fn("Cut", {Input: key});
+    else if (a === "play") fn("PlayPause", {Input: key});
+    else if (a === "loop") fn("Loop", {Input: key});
+    else if (a === "mute") fn("Audio", {Input: key});
+    else if (a === "ov1") fn("OverlayInput1", {Input: key});
+    else if (a === "ov2") fn("OverlayInput2", {Input: key});
+    else if (a === "del" && confirm("¿Quitar la entrada " + el.querySelector(".title").textContent + "?")) fn("RemoveInput", {Input: key});
+  });
+  el.addEventListener("dblclick", ev => { if (!ev.target.closest("button")) fn("Cut", {Input: byNumber(+el.dataset.n).key}); });
+  return el;
+}
+function renderInputs() {
+  const box = $("#inputs"), seen = new Set();
+  for (const item of state.inputs) {
+    let el = box.querySelector(`.tile[data-n="${item.number}"]`);
+    if (!el) { el = tileFor(item); box.append(el); }
+    seen.add(String(item.number));
+    el.className = "tile" + (item.number === state.program ? " pgm" : item.number === state.preview ? " pvw" : "");
+    el.querySelector(".n").textContent = item.number;
+    el.querySelector(".title").textContent = item.title; el.title = item.source;
+    const pct = item.duration ? item.position / item.duration * 100 : 0;
+    el.querySelector(".bar i").style.width = pct + "%";
+    const st = el.querySelector(".st");
+    st.textContent = item.error ? item.error : item.status === "reconnecting" ? "reconectando…" :
+      item.duration ? `${time(item.position)} / ${time(item.duration)}${item.playing ? "" : " · pausa"}` : (item.playing ? "en vivo" : "");
+    st.className = "st" + (item.error ? " err" : "");
+    el.querySelector('[data-a="play"]').textContent = item.playing ? "❚❚" : "▶";
+    el.querySelector('[data-a="loop"]').classList.toggle("on", item.loop);
+    el.querySelector('[data-a="mute"]').classList.toggle("live", item.muted);
+    el.querySelector('[data-a="ov1"]').classList.toggle("on", state.overlays[0] === item.number);
+    el.querySelector('[data-a="ov2"]').classList.toggle("on", state.overlays[1] === item.number);
+  }
+  box.querySelectorAll(".tile").forEach(el => { if (!seen.has(el.dataset.n)) el.remove(); });
+  drawThumbs();
+}
+
+// ---- imágenes: se pide la siguiente cuando llegó la anterior (no se acumulan) ----
+async function getImage(path) {
+  const r = await fetch(path, {cache: "no-store"});
+  if (r.status === 401) { showLogin(); return null; }
+  if (r.status !== 200) return null;
+  const blob = await r.blob();
+  return {bitmap: await createImageBitmap(blob), headers: r.headers};
+}
+async function monitorLoop() {
+  const pv = $("#cPvw").getContext("2d"), pg = $("#cPgm").getContext("2d");
+  while (running) {
+    const t0 = performance.now();
+    try {
+      const img = await getImage("/monitor.jpg");
+      if (img) {
+        const w = img.bitmap.width / 2, h = img.bitmap.height;
+        pv.drawImage(img.bitmap, 0, 0, w, h, 0, 0, 640, 360);
+        pg.drawImage(img.bitmap, w, 0, w, h, 0, 0, 640, 360);
+        img.bitmap.close();
+      }
+    } catch (e) {}
+    await sleep(Math.max(40, 125 - (performance.now() - t0)));    // ~8 imágenes por segundo
+  }
+}
+async function thumbLoop() {
+  while (running) {
+    try {
+      const img = await getImage("/miniaturas.jpg");
+      if (img) {
+        const [tw, th, cols] = (img.headers.get("X-Tam") || "160x90x8").split("x").map(Number);
+        if (thumbAtlas) thumbAtlas.close();
+        thumbAtlas = img.bitmap;
+        thumbInfo = {tw, th, cols, numbers: (img.headers.get("X-Numeros") || "").split(",").filter(Boolean).map(Number)};
+        drawThumbs();
+      }
+    } catch (e) {}
+    await sleep(1000);
+  }
+}
+function drawThumbs() {
+  if (!thumbAtlas || !thumbInfo) return;
+  const {tw, th, cols, numbers} = thumbInfo;
+  numbers.forEach((n, i) => {
+    const c = document.querySelector(`.tile[data-n="${n}"] canvas`);
+    if (c) c.getContext("2d").drawImage(thumbAtlas, (i % cols) * tw, Math.floor(i / cols) * th, tw, th, 0, 0, 160, 90);
+  });
+}
+
+// ---- botones con data-f ----
+document.querySelectorAll("header [data-f], .box > .row > [data-f], #bMute").forEach(b => b.addEventListener("click", () => fn(b.dataset.f)));
+let volTimer;
+$("#mvol").addEventListener("input", ev => { clearTimeout(volTimer); volTimer = setTimeout(() => fn("SetMasterVolume", {Value: ev.target.value}), 80); });
+
+// ---- agregar entradas ----
+document.querySelectorAll("#addTabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#addTabs button").forEach(x => x.classList.toggle("on", x === b));
+  ["tFile", "tUrl", "tDev", "tColor"].forEach(id => $("#" + id).classList.toggle("hidden", id !== b.dataset.tab));
+});
+const KIND = name => /\.(png|jpe?g|bmp|gif|webp|tga|tiff?)$/i.test(name) ? "Image" : /\.html?$/i.test(name) ? "Browser" :
+  /\.m3u$/i.test(name) ? "VideoList" : "Video";
+const size = b => b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : (b / 1e6).toFixed(1) + " MB";
+async function loadFiles() {
+  try {
+    const r = await fetch("/archivos", {cache: "no-store"}); if (!r.ok) return;
+    const list = await r.json(), box = $("#files"); box.replaceChildren();
+    if (!list.length) { box.innerHTML = '<div><small>Todavía no subiste archivos.</small></div>'; return; }
+    for (const f of list) {
+      const row = document.createElement("div");
+      const name = document.createElement("span"); name.textContent = f.name; name.title = f.path;
+      const sm = document.createElement("small"); sm.textContent = size(f.size);
+      const add = document.createElement("button"); add.textContent = "Agregar"; add.className = "go";
+      add.onclick = () => fn("AddInput", {Value: KIND(f.name) + "|" + f.path});
+      const del = document.createElement("button"); del.textContent = "✕"; del.title = "Borrar del servidor";
+      del.onclick = async () => { if (!confirm("¿Borrar " + f.name + " del servidor?")) return;
+        try { await post("/borrar_archivo", {nombre: f.name}); loadFiles(); } catch (e) { toast(e.message, true); } };
+      row.append(name, sm, add, del); box.append(row);
+    }
+  } catch (e) {}
+}
+$("#up").addEventListener("change", async ev => {
+  for (const file of ev.target.files) {
+    await new Promise(done => {
+      const x = new XMLHttpRequest();
+      x.open("POST", "/subir?nombre=" + encodeURIComponent(file.name));
+      x.setRequestHeader("X-TopoPro", "1");
+      x.upload.onprogress = e => { $("#upProg").style.width = (e.loaded / e.total * 100) + "%"; };
+      x.onload = () => { let d = {}; try { d = JSON.parse(x.responseText); } catch (e) {}
+        toast(x.status === 200 ? "Subido: " + file.name : (d.error || "No se pudo subir"), x.status !== 200); done(); };
+      x.onerror = () => { toast("Se cortó la subida de " + file.name, true); done(); };
+      x.send(file);
+    });
+  }
+  $("#upProg").style.width = "0"; ev.target.value = ""; loadFiles();
+});
+$("#addUrl").onclick = () => { const v = $("#url").value.trim(); if (v) fn("AddInput", {Value: $("#urlKind").value + "|" + v}); };
+$("#addColor").onclick = () => fn("AddInput", {Value: "Colour|" + $("#col").value});
+$("#scanDev").onclick = async () => {
+  const box = $("#devs"); box.innerHTML = "<div><small>Buscando…</small></div>";
+  try {
+    const r = await fetch("/dispositivos"); const d = await r.json(); box.replaceChildren();
+    const all = d.capture.concat(d.ndi);
+    if (!all.length) box.innerHTML = `<div><small>No se encontró nada${d.ndiInstalled ? "" : " (NDI no está instalado en el servidor)"}.</small></div>`;
+    for (const dev of all) {
+      const row = document.createElement("div"); const s = document.createElement("span"); s.textContent = dev.label;
+      const b = document.createElement("button"); b.className = "go"; b.textContent = "Agregar";
+      b.onclick = () => fn("AddInput", {Value: "Video|" + dev.source}); row.append(s, b); box.append(row);
+    }
+  } catch (e) { box.innerHTML = "<div><small>No se pudo buscar.</small></div>"; }
+};
+
+// ---- configurar ----
+$("#bConfig").onclick = () => {
+  $("#sUrl").value = state ? state.streams[0].url : ""; $("#sKey").value = "";
+  $("#sKbps").value = state ? state.videoKbps : ""; $("#dlgConfig").showModal();
+};
+$("#closeCfg").onclick = () => $("#dlgConfig").close();
+$("#saveStream").onclick = async () => {
+  try {
+    await post("/funcion", {Function: "StreamingSetURL", Value: "0," + $("#sUrl").value.trim()});
+    if ($("#sKey").value) await post("/funcion", {Function: "StreamingSetKey", Value: "0," + $("#sKey").value.trim()});
+    if ($("#sKbps").value) await post("/calidad", {video_kbps: Number($("#sKbps").value)});
+    await post("/guardar"); $("#sKey").value = ""; toast("Stream guardado");
+  } catch (e) { toast(e.message, true); }
+};
+$("#savePass").onclick = async () => {
+  try { await post("/clave", {actual: $("#pOld").value, nueva: $("#pNew").value}); $("#pOld").value = $("#pNew").value = ""; toast("Contraseña cambiada"); }
+  catch (e) { toast(e.message, true); }
+};
+
+// ---- arranque: si ya hay sesión, directo al panel ----
+fetch("/estado", {cache: "no-store"}).then(r => r.ok ? showApp() : showLogin()).catch(showLogin);
+</script>
+</body>
+</html>

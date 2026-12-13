@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TopoPro Suite · Servidor</title>
+<style>
+:root{--bg:#07111F;--panel:#0E1B2D;--panel2:#13233A;--border:#263950;--text:#F1F5F9;--muted:#9FB0C3;
+--cyan:#18C8F4;--green:#25DB72;--red:#FF4B55;--yellow:#F6C344;--radius:12px}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input{font:inherit;color:inherit}
+button{background:var(--panel2);border:1px solid var(--border);border-radius:9px;padding:7px 12px;cursor:pointer}
+button:hover{border-color:var(--cyan)}
+button.go{background:var(--cyan);border-color:var(--cyan);color:#041018;font-weight:700}
+button.warn:hover{border-color:var(--red)}
+button:disabled{opacity:.5;cursor:default}
+input{background:#0A1626;border:1px solid var(--border);border-radius:9px;padding:8px 10px;width:100%}
+input:focus{outline:none;border-color:var(--cyan)}
+label{display:block;color:var(--muted);font-size:12px;margin:8px 0 4px}
+a{color:var(--cyan)}
+.hidden{display:none!important}
+#login{min-height:100vh;display:grid;place-items:center;padding:16px}
+.card{background:linear-gradient(160deg,rgba(24,200,244,.08),rgba(14,27,45,.95));border:1px solid var(--border);
+border-radius:18px;padding:28px;width:min(380px,100%);box-shadow:0 20px 60px rgba(0,0,0,.45)}
+.brand{font-weight:800;font-size:20px}.brand b{color:var(--cyan)}
+.sub{color:var(--muted);margin:4px 0 16px}
+.error{color:var(--red);min-height:20px;margin-top:8px;font-size:13px}
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--border);
+background:rgba(14,27,45,.85);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+header .grow{flex:1}
+.pill{font-size:12px;color:var(--muted);background:var(--panel2);border:1px solid var(--border);border-radius:99px;padding:3px 10px}
+main{padding:16px;max-width:1200px;margin:0 auto;display:grid;gap:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}
+.app{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:14px;display:flex;flex-direction:column;gap:8px}
+.app h3{margin:0;font-size:16px;display:flex;align-items:center;gap:8px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--muted);flex:none}
+.dot.ok{background:var(--green);box-shadow:0 0 8px var(--green)}.dot.bad{background:var(--red)}.dot.mid{background:var(--yellow)}
+.desc{color:var(--muted);font-size:13px}
+.st{font-size:12px;color:var(--muted);min-height:16px}
+.acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto}
+.box{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:14px}
+.box h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 10px;font-weight:600}
+pre{background:#050c17;border:1px solid var(--border);border-radius:9px;padding:10px;max-height:420px;overflow:auto;
+font:12px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all;margin:0}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:14px;width:min(900px,95vw)}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--border);
+border-radius:10px;padding:8px 14px;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.show{opacity:1}#toast.err{border-color:var(--red);color:var(--red)}
+</style>
+</head>
+<body>
+<section id="login" class="hidden">
+  <form class="card" id="loginForm">
+    <div class="brand">TopoPro <b>Suite</b></div>
+    <div class="sub">Servidor · entrá para manejar los programas</div>
+    <label for="u">Usuario</label><input id="u" autocomplete="username" value="admin">
+    <label for="p">Contraseña</label><input id="p" type="password" autocomplete="current-password">
+    <div class="error" id="loginError"></div>
+    <button class="go" style="width:100%;margin-top:8px">Entrar</button>
+  </form>
+</section>
+
+<section id="app" class="hidden">
+  <header>
+    <div class="brand">TopoPro <b>Suite</b></div>
+    <span class="pill" id="host"></span>
+    <div class="grow"></div>
+    <button id="btnClave">Cambiar contraseña</button>
+    <button id="btnSalir">Salir</button>
+  </header>
+  <main>
+    <div class="grid" id="apps"></div>
+    <div class="box">
+      <h2>TopoPro Engine (mezclador)</h2>
+      <div class="row"><span class="dot" id="engDot"></span><span id="engSt" class="st"></span>
+        <div style="flex:1"></div><a id="engLink" target="_blank" rel="noopener"><button>Abrir panel del Engine</button></a>
+        <button data-log="engine">Registro</button></div>
+    </div>
+  </main>
+</section>
+
+<dialog id="dlgLog"><div class="row" style="margin-bottom:8px"><b id="logTitle"></b><div style="flex:1"></div>
+  <button id="logReload">Actualizar</button><button id="logClose">Cerrar</button></div><pre id="logText"></pre></dialog>
+
+<dialog id="dlgClave"><form id="claveForm" method="dialog">
+  <b>Cambiar contraseña del portal</b>
+  <label>Contraseña actual</label><input id="cAct" type="password" autocomplete="current-password">
+  <label>Nueva (mínimo 8 caracteres)</label><input id="cNew" type="password" autocomplete="new-password">
+  <div class="error" id="claveError"></div>
+  <div class="row"><button class="go" id="claveOk" type="button">Guardar</button><button id="claveCancel" type="button">Cancelar</button></div>
+</form></dialog>
+
+<div id="toast"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const STATES = {active: ["ok", "Andando"], activating: ["mid", "Arrancando…"], deactivating: ["mid", "Deteniendo…"],
+  reloading: ["mid", "Recargando…"], failed: ["bad", "Con error"], inactive: ["", "Detenido"],
+  "no instalado": ["bad", "No instalado"], desconocido: ["", "Desconocido"]};
+let timer = null, logKey = null;
+
+function toast(text, err) {
+  const t = $("toast"); t.textContent = text; t.className = "show" + (err ? " err" : "");
+  clearTimeout(t._h); t._h = setTimeout(() => t.className = "", 3500);
+}
+async function api(path, body) {
+  const opts = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json", "X-TopoPro": "1"},
+    body: JSON.stringify(body)};
+  const r = await fetch(path, opts);
+  if (r.status === 401 && path !== "/login") { show(false); throw new Error("sesion"); }
+  const type = r.headers.get("Content-Type") || "";
+  const data = type.includes("json") ? await r.json() : await r.text();
+  if (!r.ok) throw new Error((data && data.error) || r.statusText);
+  return data;
+}
+function show(logged) {
+  $("login").classList.toggle("hidden", logged); $("app").classList.toggle("hidden", !logged);
+  clearInterval(timer);
+  if (logged) { refresh(); timer = setInterval(refresh, 3000); } else { $("p").focus(); }
+}
+function since(text) { return text && text !== "n/a" ? "desde " + text.replace(/^\w+ /, "") : ""; }
+
+function render(state) {
+  $("host").textContent = state.servidor;
+  const box = $("apps");
+  for (const a of state.apps) {
+    let el = box.querySelector(`[data-app="${a.clave}"]`);
+    if (!el) {
+      el = document.createElement("div"); el.className = "app"; el.dataset.app = a.clave;
+      el.innerHTML = `<h3><span class="dot"></span><span class="n"></span></h3><div class="desc"></div><div class="st"></div>
+        <div class="acts"></div>`;
+      el.querySelector(".n").textContent = a.nombre; el.querySelector(".desc").textContent = a.descripcion;
+      const acts = el.querySelector(".acts");
+      if (a.pantalla) acts.append(button("Abrir pantalla", "go", () => window.open("/ver?app=" + a.clave, "topopro_" + a.clave)));
+      if (a.servicio) {
+        acts.append(button("Reiniciar", "warn", () => action(a, "restart")));
+        acts.append(button("Iniciar", "", () => action(a, "start"), "start"));
+        acts.append(button("Detener", "warn", () => action(a, "stop"), "stop"));
+        acts.append(button("Registro", "", () => openLog(a.clave, a.nombre)));
+      }
+      box.append(el);
+    }
+    const [cls, label] = STATES[a.estado] || ["", a.estado];
+    el.querySelector(".dot").className = "dot " + cls;
+    const extra = a.servicio ? [since(a.desde), a.reinicios && a.reinicios !== "0" ? `${a.reinicios} reinicios` : ""] : [a.detalle];
+    el.querySelector(".st").textContent = [label, ...extra].filter(Boolean).join(" · ");
+    const start = el.querySelector('[data-k="start"]'), stop = el.querySelector('[data-k="stop"]');
+    if (start) start.classList.toggle("hidden", a.estado === "active");
+    if (stop) stop.classList.toggle("hidden", a.estado !== "active");
+  }
+  const [cls, label] = STATES[state.engine.estado] || ["", state.engine.estado];
+  $("engDot").className = "dot " + cls; $("engSt").textContent = [label, since(state.engine.desde)].filter(Boolean).join(" · ");
+  const panel = state.engine.panel || ":8100";
+  $("engLink").href = panel.startsWith(":") ? `${location.protocol}//${location.hostname}${panel}/` : panel;
+}
+function button(text, cls, fn, key) {
+  const b = document.createElement("button"); b.textContent = text; if (cls) b.className = cls; if (key) b.dataset.k = key;
+  b.onclick = fn; return b;
+}
+async function refresh() { try { render(await api("/estado")); } catch (e) { if (e.message !== "sesion") toast(e.message, true); } }
+async function action(a, accion) {
+  const names = {restart: "reiniciar", stop: "detener", start: "iniciar"};
+  if (accion !== "start" && !confirm(`¿Seguro que querés ${names[accion]} ${a.nombre}?` +
+      (a.clave === "playout" ? "\nSi está emitiendo, la programación se corta hasta que vuelva a arrancar." : ""))) return;
+  try { await api("/servicio", {app: a.clave, accion}); toast(`${a.nombre}: listo`); refresh(); }
+  catch (e) { toast(e.message, true); }
+}
+async function openLog(key, name) {
+  logKey = key; $("logTitle").textContent = "Registro · " + name; $("logText").textContent = "Cargando…";
+  if (!$("dlgLog").open) $("dlgLog").showModal();
+  try { const text = await api("/registro?app=" + encodeURIComponent(key)); $("logText").textContent = text;
+        $("logText").scrollTop = $("logText").scrollHeight; }
+  catch (e) { $("logText").textContent = e.message; }
+}
+$("logReload").onclick = () => openLog(logKey, $("logTitle").textContent.replace("Registro · ", ""));
+$("logClose").onclick = () => $("dlgLog").close();
+document.querySelector('[data-log="engine"]').onclick = () => openLog("engine", "Engine");
+
+$("loginForm").onsubmit = async (ev) => {
+  ev.preventDefault(); $("loginError").textContent = "";
+  try { await api("/login", {usuario: $("u").value, clave: $("p").value}); $("p").value = ""; show(true); }
+  catch (e) { $("loginError").textContent = e.message === "demasiados" ? "Demasiados intentos: esperá unos minutos"
+              : e.message === "clave" ? "Usuario o contraseña incorrectos" : e.message; }
+};
+$("btnSalir").onclick = async () => { try { await api("/salir", {}); } catch (e) {} show(false); };
+$("btnClave").onclick = () => { $("cAct").value = $("cNew").value = ""; $("claveError").textContent = ""; $("dlgClave").showModal(); };
+$("claveCancel").onclick = () => $("dlgClave").close();
+$("claveOk").onclick = async () => {
+  try { await api("/clave", {actual: $("cAct").value, nueva: $("cNew").value}); $("dlgClave").close(); toast("Contraseña cambiada"); }
+  catch (e) { $("claveError").textContent = e.message; }
+};
+api("/estado").then((s) => { show(true); render(s); }).catch(() => show(false));
+</script>
+</body>
+</html>

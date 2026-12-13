@@ -1,0 +1,5 @@
+# Los scripts de Linux siempre con finales de línea de Linux, aunque se bajen en Windows.
+* text=auto eol=lf
+*.mov binary
+*.png binary
+*.onnx binary

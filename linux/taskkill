@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""taskkill para Linux, sólo lo que usa TopoPro Suite (Playout cierra así el OBS Bridge y el Espejo):
+
+    taskkill /F /IM TopoPro_OBS_Bridge.exe
+    taskkill /F /T /PID 1234
+    taskkill /F /T /FI "PID eq 1234" /FI "IMAGENAME eq TopoPro_OBS_Bridge.exe"
+
+En Linux los programas son scripts de Python: el nombre del .exe se traduce al script, y un pid sólo
+se cierra si es de ese programa (igual que el filtro IMAGENAME de Windows) y del mismo usuario.
+/T cierra también los procesos hijos.
+"""
+import os
+import signal
+import sys
+import time
+from pathlib import Path
+
+PROGRAMAS = {
+    "topopro_obs_bridge.exe": "topopro_obs_bridge.py",
+    "topopro_espejo.exe": "topopro_espejo.py",
+    "topoprodirector.exe": "topopro_director.py",
+    "topoprocore.exe": "core_launcher.py",
+    "topopro_schedule.exe": "topopro_schedule.py",
+    "topopro_titles.exe": "TopoPro_Titles.py",
+    "topopro_break.exe": "TopoPro_Break.py",
+}
+
+
+def script_de(pid):
+    """Nombre del script de Python que corre ese pid (o del ejecutable)."""
+    try:
+        args = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    except OSError:
+        return None
+    args = [a.decode("utf-8", "replace") for a in args if a]
+    if not args:
+        return None
+    if Path(args[0]).name.startswith("python") and len(args) > 1:
+        return Path(args[1]).name
+    return Path(args[0]).name
+
+
+def mio(pid):
+    try:
+        return os.stat(f"/proc/{pid}").st_uid == os.getuid()
+    except OSError:
+        return False
+
+
+def todos():
+    return [int(p.name) for p in Path("/proc").iterdir() if p.name.isdigit()]
+
+
+def hijos(pid):
+    resultado, pendientes = [], [pid]
+    padres = {}
+    for otro in todos():
+        try:
+            campos = Path(f"/proc/{otro}/stat").read_text().rsplit(")", 1)[1].split()
+            padres.setdefault(int(campos[1]), []).append(otro)
+        except (OSError, IndexError, ValueError):
+            continue
+    while pendientes:
+        actual = pendientes.pop()
+        for hijo in padres.get(actual, []):
+            resultado.append(hijo)
+            pendientes.append(hijo)
+    return resultado
+
+
+def imagen_coincide(pid, imagen):
+    script = script_de(pid)
+    if script is None:
+        return False
+    esperado = PROGRAMAS.get(imagen.lower(), imagen)
+    return script.lower() in (esperado.lower(), imagen.lower())
+
+
+def main(argv):
+    forzar = arbol = False
+    pids, imagenes = [], []
+    i = 0
+    while i < len(argv):
+        arg = argv[i].lower()
+        valor = argv[i + 1] if i + 1 < len(argv) else ""
+        if arg in ("/f", "-f"):
+            forzar = True
+        elif arg in ("/t", "-t"):
+            arbol = True
+        elif arg in ("/pid", "-pid"):
+            pids.append(int(valor)); i += 1
+        elif arg in ("/im", "-im"):
+            imagenes.append(valor); i += 1
+        elif arg in ("/fi", "-fi"):
+            campo, _, dato = valor.partition(" eq ")
+            if campo.strip().upper() == "PID":
+                pids.append(int(dato.strip()))
+            elif campo.strip().upper() == "IMAGENAME":
+                imagenes.append(dato.strip())
+            i += 1
+        i += 1
+
+    if pids:
+        objetivos = [p for p in pids if mio(p) and all(imagen_coincide(p, im) for im in imagenes)]
+    elif imagenes:
+        objetivos = [p for p in todos() if p != os.getpid() and mio(p)
+                     and any(imagen_coincide(p, im) for im in imagenes)]
+    else:
+        print("ERROR: falta /PID o /IM", file=sys.stderr)
+        return 1
+    if not objetivos:
+        print("INFORMACIÓN: no hay tareas que coincidan.")
+        return 128
+
+    cerrar = []
+    for pid in objetivos:
+        cerrar += hijos(pid) if arbol else []
+        cerrar.append(pid)
+    senal = signal.SIGKILL if forzar else signal.SIGTERM
+    for pid in cerrar:
+        try:
+            os.kill(pid, senal)
+            print(f"CORRECTO: se terminó el proceso con PID {pid}.")
+        except ProcessLookupError:
+            pass
+        except PermissionError:
+            print(f"ERROR: sin permiso para el PID {pid}.", file=sys.stderr)
+    time.sleep(0.1)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

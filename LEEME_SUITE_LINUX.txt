@@ -1,0 +1,144 @@
+TOPOPRO SUITE EN EL SERVIDOR LINUX (SIN PANTALLA) + PORTAL WEB
+===============================================================
+
+Playout, Schedule, Titles, Break, Director y Core corren en el servidor como servicios, sin monitor.
+Se manejan desde cualquier navegador (PC, notebook, celular) entrando al portal:
+
+    http://IP-DEL-SERVIDOR:8120/          usuario: admin
+
+En los comandos de abajo, USUARIO es tu usuario en el servidor (con sudo) e IP-DEL-SERVIDOR su
+dirección en la red. Sirve cualquier Debian 12/13 o Ubuntu 22.04/24.04 de 64 bits.
+
+En el portal cada programa tiene "Abrir pantalla" (se ve y se usa su ventana de siempre, dentro del
+navegador), Reiniciar, Iniciar/Detener y Registro. También muestra si están andando OBS Bridge y Espejo
+(los abre Playout, como en Windows) y el Engine, con el enlace a su panel.
+
+QUÉ HAY EN ESTA CARPETA
+  suite/                     el código de los programas, copiado tal cual de la carpeta de Windows
+  linux/                     lo propio de Linux: portal, arranque de cada programa, servicios, taskkill
+  actualizar_suite.py        copia a suite/ el código nuevo desde E:\TopoPro Diseño test Schedule
+  instalar_suite_debian.sh   instala o actualiza TODO en el servidor: el Engine y la suite
+  topopro_engine/, instalar_engine_debian.sh, LEEME_ENGINE_LINUX.txt   el Engine (lo llama el de arriba)
+
+  El código de los programas NO se modifica para Linux: lo que es de Windows lo resuelve linux/
+  (los .exe que se buscan entre sí son scripts que arrancan el .py, taskkill es un script propio,
+  C:\ProgramData\TopoPro pasa a ser /var/lib/topopro/TopoPro). Así se sigue programando en Windows
+  y para pasar los cambios al servidor alcanza con actualizar y reinstalar.
+
+INSTALAR / ACTUALIZAR (desde esta PC, en PowerShell; te pide la contraseña de USUARIO)
+  0) python "E:\TopoPro Server\actualizar_suite.py"            (trae el código nuevo de Windows a suite/)
+  1) ssh USUARIO@IP-DEL-SERVIDOR 'rm -rf ~/topopro-server'; scp -r "E:\TopoPro Server" USUARIO@IP-DEL-SERVIDOR:topopro-server
+  2) ssh -t USUARIO@IP-DEL-SERVIDOR 'sudo sh ~/topopro-server/instalar_suite_debian.sh'
+  (el paso 1 borra primero la copia vieja para que scp no la meta adentro de otra)
+
+  El paso 2 instala primero el Engine y después la suite, todo en este mismo servidor: Playout le
+  habla al Engine en http://127.0.0.1:8088/api/ (la dirección de fábrica, no hay que cambiar nada) y
+  los dos ven los videos en la misma ruta. Al terminar muestra el estado de todo, la dirección del
+  portal y del panel del Engine, y las contraseñas iniciales de los dos.
+
+  OJO AL ACTUALIZAR: el paso 2 reinicia también el Engine, y eso corta la salida al aire unos segundos.
+  Si sólo cambió la suite (lo más común), actualizá sin tocar el Engine:
+     ssh -t USUARIO@IP-DEL-SERVIDOR 'sudo TOPOPRO_SIN_ENGINE=1 sh ~/topopro-server/instalar_suite_debian.sh'
+  Eso reinicia sólo los programas: el Engine sigue al aire, pero la programación no avanza hasta que
+  Playout vuelve a arrancar (unos segundos).
+
+EN LA NUBE (servidor alquilado: AWS, Google Cloud, Azure, DigitalOcean, Hetzner, Oracle...)
+  Máquina: Ubuntu 24.04 o Debian 12, 64 bits (x86_64, no ARM: PySide6 y el Engine se prueban en x86).
+    Para probar: 4 vCPU y 8 GB de RAM, 40 GB de disco + lo que ocupen los videos.
+    No hay placa de video: el Engine renderiza con el procesador. Empezá en 480p25 (ya viene así) y
+    mirá en su panel que los ms queden por debajo de 40; 720p pide más procesador.
+  Firewall de la nube (grupo de seguridad / reglas de entrada): abrí SÓLO el 22 (ssh), y si se puede
+    sólo desde tu IP. Nada más: ni 8120, ni 8100, ni 8765. La salida a YouTube/Facebook (RTMP) es
+    tráfico de salida y no necesita abrir nada.
+  Usuario: las nubes entran con llave en vez de contraseña y con su usuario propio (Ubuntu: ubuntu,
+    Debian: admin o debian). Agregá -i "C:\ruta\a\tu-llave.pem" a ssh y scp:
+      ssh -i "C:\ruta\llave.pem" ubuntu@IP-PÚBLICA 'rm -rf ~/topopro-server'; scp -i "C:\ruta\llave.pem" -r "E:\TopoPro Server" ubuntu@IP-PÚBLICA:topopro-server
+      ssh -i "C:\ruta\llave.pem" -t ubuntu@IP-PÚBLICA 'sudo TOPOPRO_NUBE=1 sh ~/topopro-server/instalar_suite_debian.sh'
+  TOPOPRO_NUBE=1 deja el portal y el panel del Engine escuchando sólo dentro del servidor (por internet
+    sin https la contraseña viajaría a la vista). Para usarlos, abrí el túnel en tu PC y dejalo abierto:
+      ssh -i "C:\ruta\llave.pem" -N -L 8120:127.0.0.1:8120 -L 8100:127.0.0.1:8100 ubuntu@IP-PÚBLICA
+    y en el navegador:  http://localhost:8120/   (portal)    http://localhost:8100/   (Engine)
+    El túnel va cifrado por ssh. Para dejarlo fijo sin túnel, usá Cloudflare Tunnel (más abajo).
+  Videos: WinSCP con protocolo SFTP, la misma IP, usuario y llave (en WinSCP: Avanzado → SSH →
+    Autenticación → archivo de llave privada; WinSCP convierte el .pem a .ppk), carpeta /srv/topopro/medios.
+  En la nube no hay capturadoras, NDI ni placas DeckLink: las señales en vivo llegan desde el estudio
+    con TopoPro SRT (abajo).
+
+SEÑALES EN VIVO DESDE EL ESTUDIO (TopoPro SRT)
+  TopoPro SRT corre en la PC del estudio (Windows, es parte de la suite) y manda por SRT la capturadora,
+  la cámara, la salida de vMix u OBS (su cámara virtual), la pantalla o una señal de prueba.
+  1) En TopoPro SRT: servidor = IP pública de la nube, puerto 9000, una clave de 10 o más caracteres.
+     Botón "Copiar la dirección para el Engine".
+  2) En el panel del Engine: agregar entrada → señal en vivo, pegá esa dirección
+     (srt://0.0.0.0:9000?mode=listener&latency=...&passphrase=...&pbkeylen=16).
+  3) En el firewall de la nube abrí el puerto 9000 por UDP (si se puede, sólo desde la IP del estudio).
+  4) En TopoPro SRT: TRANSMITIR. Si se corta internet o se reinicia el servidor, se reconecta solo.
+  Para varias señales a la vez: una entrada por señal con otro puerto (9001, 9002...), cada una mandada
+  desde otra PC con su TopoPro SRT (se abre uno solo por PC).
+  En Playout la entrada en vivo se programa como cualquier otra entrada del Engine.
+  Para probar sin cámara: "Señal de prueba (barras y tono)".
+  Si apagás la máquina en la consola de la nube, los servicios arrancan solos al prenderla.
+
+PORTAL
+  La contraseña inicial queda en /var/lib/topopro/portal_clave_inicial.txt (sudo cat ...).
+  Cambiala en "Cambiar contraseña" (mínimo 8): el archivo se borra y se cierran las otras sesiones.
+  Olvidaste la contraseña: en el servidor
+    sudo systemctl stop topopro-portal
+    sudo sed -i 's/"hash": "[^"]*"/"hash": ""/' /var/lib/topopro/portal.json
+    sudo systemctl start topopro-portal      (genera una nueva en portal_clave_inicial.txt)
+
+  En la pantalla de cada programa:
+    - "Ajustar la pantalla a la ventana" cambia el tamaño de la pantalla virtual al del navegador.
+    - Copiar y pegar: el texto que se copia en el programa llega a tu portapapeles; para mandar texto
+      al programa usá "Pegar texto" y después Ctrl+V adentro.
+    - Varias personas pueden mirar la misma pantalla a la vez (ven y manejan lo mismo).
+    - Si cerrás la ventana de un programa (la X), el servicio lo vuelve a abrir solo a los 3 segundos.
+      Titles queda andando sin ventana al cerrarla (en Windows se iba a la bandeja): usá Reiniciar.
+
+VIDEOS Y ARCHIVOS
+  Los programas ven el disco del servidor, no el de tu PC. Subí los videos con WinSCP a
+    /srv/topopro/medios
+  (el usuario que corrió el instalador puede escribir ahí: entrá de nuevo por ssh después de instalar
+  para que tome el grupo topopro).
+  En Playout y Schedule elegí las carpetas desde /srv/topopro/medios. El Engine (en este mismo
+  servidor) los abre por la misma ruta.
+  Los datos de los programas (programaciones, base de Playout, configuración, registros) quedan en
+    /var/lib/topopro/TopoPro/
+  Copia de seguridad: sudo tar czf topopro-datos.tgz /var/lib/topopro/TopoPro
+
+PUERTOS
+  8120  portal (este)                 8088  API del Engine (Playout le habla ahí: http://127.0.0.1:8088/api/)
+  8100  panel del Engine              8765  Core (control remoto desde el celular)
+  Espejo usa 127.0.0.1:8100 igual que el panel del Engine: si vas a usar Espejo en el servidor, mové el
+  panel del Engine (/etc/default/topopro-engine → ENGINE_ARGS="... --panel 8101") y avisale al portal
+  (/etc/default/topopro-suite → TOPOPRO_ENGINE_PANEL=:8101), después reiniciá los dos.
+  No abras ningún puerto en el router.
+
+DESDE AFUERA DE LA RED (Cloudflare Tunnel)
+  Hace falta cloudflared en este servidor (un túnel nuevo, o el mismo túnel si ya corre acá).
+  En su archivo de configuración (config.yml), antes de la regla 404:
+    - hostname: suite.TU-DOMINIO
+      service: http://127.0.0.1:8120
+  y el CNAME "suite" en Cloudflare apuntando a ese túnel. Recomendado: en /etc/default/topopro-suite poné
+  PORTAL_ARGS="--host 127.0.0.1" para que el portal sólo se abra por el túnel (https).
+  Las pantallas funcionan por el túnel (usan WebSocket, que Cloudflare deja pasar).
+
+CÓMO FUNCIONA (para cuando algo falla)
+  topopro-app@playout.service (y schedule, titles, break, director, core): /opt/topopro/linux/topopro-app
+    abre una pantalla virtual (Xvnc :11 a :15) con Openbox y adentro el programa. La pantalla sólo
+    escucha en /var/lib/topopro/vnc/<programa>.sock; el portal la pasa al navegador (noVNC).
+  topopro-portal.service: /opt/topopro/linux/topopro_portal.py. Inicia y detiene programas por polkit
+    (/etc/polkit-1/rules.d/50-topopro.rules: sólo las unidades topopro-app@*).
+  Todo corre con el usuario topopro. Opciones en /etc/default/topopro-suite.
+
+  journalctl -u topopro-app@playout -f           lo que va pasando en Playout
+  sudo systemctl restart topopro-app@titles      reiniciar un programa
+  sudo systemctl restart 'topopro-app@*'         reiniciar todos
+  sudo systemctl disable --now topopro-app@break no usar un programa
+
+LO QUE TODAVÍA NO HACE EN LINUX
+  - Las rutas de red de Windows (\\PC\carpeta) y las letras de disco: en el servidor todo es /srv/...
+    Si vMix u OBS están en una PC con Windows, esa PC tiene que ver los videos por su lado.
+  - Abrir los PDF de informes con doble clic: se guardan y el programa dice dónde (bajalos con WinSCP).
+  - Los programas que no están en el servidor (Switch, Studio, Analyzer, Flash, Sports, Subtitles)
+    siguen en Windows. El Launcher no hace falta: acá se actualiza con instalar_suite_debian.sh.

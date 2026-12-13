@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Ayudante de la nube para TopoPro Nube (corre en el servidor, lo llama la PC del estudio por SSH).
+
+La PC del estudio tiene los videos; acá se guarda sólo lo que sale pronto. El estudio decide qué
+subir y qué borrar; este programa hace únicamente lo pedido, y nunca fuera de su carpeta.
+
+    topopro-cache estado                         JSON: carpeta, espacio libre, archivos y subidas a medias
+    topopro-cache subir RUTA64 TOTAL DESDE       recibe por la entrada estándar el archivo desde el byte DESDE
+    topopro-cache borrar                         borra la lista JSON de rutas que llega por la entrada estándar
+    topopro-cache programacion NOMBRE            guarda la programación (JSON por la entrada estándar)
+    topopro-cache aire                           JSON: lo que Playout dice que está al aire
+
+RUTA64 es la ruta relativa (D/Peliculas/x.mp4) en base64 urlsafe: así viaja por SSH sin problemas de
+espacios, acentos ni comillas.
+"""
+import base64
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+
+RAIZ = Path(os.environ.get("TOPOPRO_CACHE_RAIZ", "/srv/topopro/medios/estudio"))
+DATOS = Path(os.environ.get("TOPOPRO_DATA", "/var/lib/topopro")) / "TopoPro"
+PROGRAMACIONES = Path(os.environ.get("TOPOPRO_PROGRAMACIONES", str(DATOS / "programaciones")))
+PARCIAL = ".topopro-parcial"
+NOMBRES = {"topopro_live_schedule.json", "topopro_next_schedule.json"} | {
+    f"topopro_queue_schedule_{n}.json" for n in range(2, 9)}
+BLOQUE = 1 << 20
+
+
+def salir(datos, codigo=0):
+    sys.stdout.write(json.dumps(datos, ensure_ascii=False))
+    sys.stdout.flush()
+    sys.exit(codigo)
+
+
+def error(texto):
+    salir({"ok": False, "error": texto}, 1)
+
+
+def dentro(relativa):
+    """Ruta absoluta dentro de RAIZ; cualquier cosa que se salga (.., absoluta, enlaces) se rechaza."""
+    relativa = str(relativa).replace("\\", "/")
+    partes = relativa.split("/")
+    if not relativa or relativa.startswith("/") or ":" in partes[0] or any(p in ("", ".", "..") for p in partes) or relativa.endswith(PARCIAL):
+        error(f"ruta no permitida: {relativa}")
+    ruta = (RAIZ / relativa)
+    raiz = RAIZ.resolve()
+    if os.path.commonpath([str(raiz), str(ruta.parent.resolve())]) != str(raiz):
+        error(f"ruta fuera de la carpeta: {relativa}")
+    return ruta
+
+
+def estado():
+    RAIZ.mkdir(parents=True, exist_ok=True)
+    archivos, parciales = {}, {}
+    for carpeta, _, nombres in os.walk(RAIZ):
+        for nombre in nombres:
+            ruta = Path(carpeta) / nombre
+            try:
+                info = ruta.stat()
+            except OSError:
+                continue
+            relativa = ruta.relative_to(RAIZ).as_posix()
+            if nombre.endswith(PARCIAL):
+                parciales[relativa[:-len(PARCIAL)]] = info.st_size
+            else:
+                archivos[relativa] = [info.st_size, int(info.st_mtime)]
+    libre = shutil.disk_usage(RAIZ).free
+    salir({"ok": True, "raiz": str(RAIZ), "libre": libre, "archivos": archivos, "parciales": parciales})
+
+
+def subir(ruta64, total, desde):
+    relativa = base64.urlsafe_b64decode(ruta64.encode()).decode("utf-8")
+    destino = dentro(relativa)
+    total, desde = int(total), int(desde)
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    parcial = destino.with_name(destino.name + PARCIAL)
+    tiene = parcial.stat().st_size if parcial.exists() else 0
+    if desde > tiene:
+        error(f"se pidió seguir desde {desde} pero hay {tiene} bytes")
+    entrada = sys.stdin.buffer
+    with open(parcial, "r+b" if parcial.exists() else "wb") as fh:
+        fh.seek(desde)
+        fh.truncate()
+        while True:
+            bloque = entrada.read(BLOQUE)
+            if not bloque:
+                break
+            fh.write(bloque)
+        fh.flush()
+        os.fsync(fh.fileno())
+        tam = fh.tell()
+    if tam != total:
+        salir({"ok": False, "incompleto": True, "tam": tam}, 2)
+    os.chmod(parcial, 0o664)
+    os.replace(parcial, destino)
+    salir({"ok": True, "tam": tam})
+
+
+def borrar():
+    pedidas = json.loads(sys.stdin.read() or "[]")
+    borradas = 0
+    for relativa in pedidas:
+        for ruta in (dentro(relativa), dentro(relativa).with_name(Path(relativa).name + PARCIAL)):
+            try:
+                ruta.unlink()
+                borradas += 1
+            except FileNotFoundError:
+                pass
+        carpeta = dentro(relativa).parent       # carpetas que quedaron vacías
+        while carpeta != RAIZ and RAIZ in carpeta.parents:
+            try:
+                carpeta.rmdir()
+            except OSError:
+                break
+            carpeta = carpeta.parent
+    salir({"ok": True, "borradas": borradas})
+
+
+def programacion(nombre):
+    if nombre not in NOMBRES:
+        error(f"nombre de programación no permitido: {nombre}")
+    datos = sys.stdin.buffer.read()
+    json.loads(datos.decode("utf-8"))           # que sea JSON válido antes de tocar nada
+    PROGRAMACIONES.mkdir(parents=True, exist_ok=True)
+    destino = PROGRAMACIONES / nombre
+    temporal = destino.with_suffix(".json.subiendo")
+    with open(temporal, "wb") as fh:
+        fh.write(datos)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.chmod(temporal, 0o664)
+    os.replace(temporal, destino)               # Playout ve el cambio de fecha y la carga
+    salir({"ok": True, "tam": len(datos)})
+
+
+def aire():
+    try:
+        datos = json.loads((DATOS / "Agent" / "playout_status.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        datos = {}
+    salir({"ok": True, "estado": datos})
+
+
+def main(args):
+    os.umask(0o002)                             # lo que se crea lo puede leer y cambiar el grupo topopro
+    if not args:
+        error("falta la orden")
+    orden, resto = args[0], args[1:]
+    try:
+        if orden == "estado" and not resto:
+            estado()
+        elif orden == "subir" and len(resto) == 3:
+            subir(*resto)
+        elif orden == "borrar" and not resto:
+            borrar()
+        elif orden == "programacion" and len(resto) == 1:
+            programacion(resto[0])
+        elif orden == "aire" and not resto:
+            aire()
+        else:
+            error(f"orden desconocida: {' '.join(args)}")
+    except (OSError, ValueError) as exc:
+        error(str(exc))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

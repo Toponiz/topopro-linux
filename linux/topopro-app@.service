@@ -1,0 +1,35 @@
+[Unit]
+Description=TopoPro Suite: %i
+After=network-online.target topopro-engine.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=topopro
+Group=topopro
+WorkingDirectory=/opt/topopro/suite
+# Todos los programas comparten la carpeta de datos (en Windows es C:\ProgramData\TopoPro):
+# /var/lib/topopro/TopoPro/...
+Environment=PROGRAMDATA=/var/lib/topopro
+Environment=HOME=/var/lib/topopro
+Environment=TOPOPRO_DATA=/var/lib/topopro
+Environment=LANG=C.UTF-8
+Environment=PYTHONUNBUFFERED=1
+# taskkill de Linux (linux/taskkill) antes que nada en el PATH.
+Environment=PATH=/opt/topopro/linux:/usr/local/bin:/usr/bin:/bin
+Environment=QT_QPA_PLATFORM=xcb
+Environment=QTWEBENGINE_DISABLE_SANDBOX=1
+# Tamaño de la pantalla virtual, puerto de Core, etc.: /etc/default/topopro-suite
+EnvironmentFile=-/etc/default/topopro-suite
+ExecStart=/opt/topopro/linux/topopro-app %i
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/var/lib/topopro /srv/topopro
+
+[Install]
+WantedBy=multi-user.target

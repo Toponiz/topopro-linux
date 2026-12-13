@@ -1,0 +1,27 @@
+[Unit]
+Description=TopoPro Suite: portal web (puerto 8120)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=topopro
+Group=topopro
+# systemd-journal: para mostrar el registro de cada programa en el portal.
+SupplementaryGroups=systemd-journal
+Environment=TOPOPRO_DATA=/var/lib/topopro
+Environment=LANG=C.UTF-8
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-/etc/default/topopro-suite
+ExecStart=/opt/topopro/venv/bin/python /opt/topopro/linux/topopro_portal.py $PORTAL_ARGS
+Restart=always
+RestartSec=3
+# Sin NoNewPrivileges ni nada que corte D-Bus: iniciar/detener los programas pasa por polkit
+# (/etc/polkit-1/rules.d/50-topopro.rules), que sólo deja tocar las unidades topopro-app@*.
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+ReadWritePaths=/var/lib/topopro
+
+[Install]
+WantedBy=multi-user.target
