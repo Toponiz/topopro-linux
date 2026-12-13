@@ -127,10 +127,11 @@ fi
 if [ "${TOPOPRO_NUBE:-0}" = "1" ]; then
     # En internet sin HTTPS la contraseña viajaría a la vista: los paneles escuchan sólo en esta máquina
     # y se llega a ellos por el túnel de ssh (ver LEEME_SUITE_LINUX.txt, EN LA NUBE).
-    if ! grep -q -- '--host 127.0.0.1' /etc/default/topopro-suite; then
+    # Sólo la línea de opciones: los comentarios del archivo también nombran --host 127.0.0.1.
+    if ! grep -q '^PORTAL_ARGS=.*--host 127\.0\.0\.1' /etc/default/topopro-suite; then
         sed -i 's/^PORTAL_ARGS="\(.*\)"/PORTAL_ARGS="\1 --host 127.0.0.1"/' /etc/default/topopro-suite
     fi
-    if [ -f /etc/default/topopro-engine ] && ! grep -q -- '--panel-host 127.0.0.1' /etc/default/topopro-engine; then
+    if [ -f /etc/default/topopro-engine ] && ! grep -q '^ENGINE_ARGS=.*--panel-host 127\.0\.0\.1' /etc/default/topopro-engine; then
         sed -i 's/^ENGINE_ARGS="\(.*\)"/ENGINE_ARGS="\1 --panel-host 127.0.0.1"/' /etc/default/topopro-engine
         systemctl try-restart topopro-engine || true
     fi
@@ -172,7 +173,7 @@ for app in engine $APPS portal; do
     printf '  %-10s %s\n' "$app" "$(systemctl is-active "$unidad" || true)"
 done
 echo
-if grep -q -- '--host 127.0.0.1' /etc/default/topopro-suite; then
+if grep -q '^PORTAL_ARGS=.*--host 127\.0\.0\.1' /etc/default/topopro-suite; then
     echo "Los paneles sólo se abren por túnel. En tu PC:"
     echo "  ssh -N -L 8120:127.0.0.1:8120 -L 8100:127.0.0.1:8100 ${SUDO_USER:-USUARIO}@IP-PÚBLICA-DEL-SERVIDOR"
     IP=127.0.0.1
