@@ -72,6 +72,10 @@ def _atomic_json_write(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp_name = tempfile.mkstemp(prefix=path.name, suffix=".tmp", dir=path.parent)
     try:
+        # mkstemp crea el archivo sólo para su dueño (0600). En Linux el Engine corre con otro usuario y tiene
+        # que poder leer estas páginas: mismos permisos que un archivo común.
+        if os.name != "nt":
+            os.chmod(temp_name, 0o644)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(payload, fh, ensure_ascii=False, indent=2)
             fh.flush()
