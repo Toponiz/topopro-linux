@@ -54,7 +54,11 @@ def main(argv=None):
     if options.format:
         if options.format not in FORMATS:
             parser.error(f"formato desconocido; opciones: {', '.join(FORMATS)}")
-        config["format"] = options.format
+        # --format manda la primera vez y cada vez que se cambia en /etc/default/topopro-engine;
+        # si no cambió, queda el formato elegido después en el panel web (Configurar).
+        if config.get("format_args") != options.format:
+            config["format"] = config["format_args"] = options.format
+            save_config(config)
     # A 480p los 6000 kbps de fábrica sobran: 2000 se ven igual y cuidan la conexión.
     if FORMATS[config["format"]].height <= 480 and config["stream"].get("video_kbps") == 6000:
         config["stream"]["video_kbps"] = 2000
@@ -108,6 +112,14 @@ def main(argv=None):
 
     password = ensure_password(config)
     panel = Panel(engine, api, config)
+
+    def restart():
+        # Cambio de formato desde el panel: se cierra prolijo (guarda) y systemd lo vuelve a arrancar
+        # (Restart=always en topopro-engine.service).
+        log.info("Reiniciando el motor para pasar a %s", config["format"])
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    panel.restart = restart
     panel_port = options.panel or int(config["panel"].get("port", 8100))
     try:
         panel_server = PanelServer(panel, options.panel_host, panel_port, save)

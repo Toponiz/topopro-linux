@@ -65,6 +65,8 @@ def default_stingers():
 
 DEFAULTS = {
     "format": DEFAULT_FORMAT,
+    # Último --format de la línea de comandos (servidor): si no cambió, manda el formato elegido en el panel web.
+    "format_args": "",
     "api": "127.0.0.1:8088",   # IP:puerto de la API HTTP (solo esta PC); en Playout va http://IP:puerto/api
     "api_allow": "local",    # quién puede usarla: local (esta PC y la red local), * (cualquiera) o IPs/redes
     "api_password": "",      # vacía = sin contraseña; si no, Password=... en la llamada o usuario/clave HTTP

@@ -102,6 +102,43 @@ class Panel:
         self._thumbs = (None, b"", [])
         self._image_lock = threading.Lock()
         self.dirty = False          # hubo cambios para guardar en la configuración
+        self.restart = None         # motor sin pantalla: reinicia el servicio (cambio de formato)
+
+    # ---- formato y codificador ----
+    def video(self):
+        """Formatos posibles y codificadores que funcionan en esta máquina (la prueba tarda la primera vez)."""
+        from .core import FORMATS
+        from .outputs import ENCODERS, encoder_works, resolve_encoder
+        ffmpeg = self.engine.ffmpeg
+        working = {key: key == "x264" or bool(ffmpeg and encoder_works(ffmpeg, key)) for key in ENCODERS}
+        return {"format": self.engine.fmt.name, "formats": list(FORMATS),
+                "canRestart": self.restart is not None,
+                "encoder": self.config.get("encoder", "auto"),
+                "auto": ENCODERS[resolve_encoder(ffmpeg, "auto")] if ffmpeg else ENCODERS["x264"],
+                "encoders": [{"key": k, "label": v, "works": working[k]} for k, v in ENCODERS.items()]}
+
+    def set_video(self, data):
+        """Guarda formato y codificador. El codificador vale desde el próximo stream o grabación;
+        el formato necesita reiniciar el motor. Devuelve True si se va a reiniciar."""
+        from .core import FORMATS
+        from .outputs import ENCODERS, encoder_works
+        encoder = str(data.get("encoder") or "auto")
+        if encoder != "auto" and encoder not in ENCODERS:
+            raise ApiError("Codificador desconocido")
+        if encoder not in ("auto", "x264") and not (self.engine.ffmpeg and encoder_works(self.engine.ffmpeg, encoder)):
+            raise ApiError(f"Esta máquina no pudo usar {ENCODERS[encoder]}: revisá la placa de video y sus drivers.")
+        fmt = str(data.get("format") or self.engine.fmt.name)
+        if fmt not in FORMATS:
+            raise ApiError("Formato desconocido")
+        if fmt != self.engine.fmt.name and self.restart is None:
+            raise ApiError("El formato se cambia desde Configurar en la ventana del motor")
+        self.config["encoder"] = self.engine.encoder = encoder
+        self.config["format"] = fmt
+        save_config(self.config)
+        if fmt != self.engine.fmt.name:
+            threading.Timer(1.0, self.restart).start()      # después de contestar el pedido
+            return True
+        return False
 
     # ---- sesiones ----
     def login(self, ip, user, password):
@@ -334,6 +371,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self.reply(200, self.panel.media())
         if path == "/dispositivos":
             return self.reply(200, self.panel.devices())
+        if path == "/video":
+            return self.reply(200, self.panel.video())
         return self.reply(404, {"error": "no existe"})
 
     do_HEAD = do_GET
@@ -386,6 +425,9 @@ class _Handler(BaseHTTPRequestHandler):
                 (MEDIA_DIR / name).unlink()
             elif path == "/guardar":
                 self.server.save()
+            elif path == "/video":
+                if self.panel.set_video(data):
+                    return self.reply(200, {"ok": True, "reinicia": True})
             elif path == "/calidad":
                 try:
                     kbps = int(data.get("video_kbps"))

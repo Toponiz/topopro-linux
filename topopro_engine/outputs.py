@@ -62,9 +62,27 @@ def save_png(path, data, width, height):
 
 
 ENCODERS = {"x264": "CPU (x264)", "nvenc": "GPU NVIDIA (NVENC)", "amf": "GPU AMD (AMF)"}
-_CODECS = {"x264": "libx264", "nvenc": "h264_nvenc", "amf": "h264_amf"}
+if sys.platform.startswith("linux"):
+    # Chip de video Intel (o AMD) por VAAPI: libera al procesador de comprimir el stream.
+    ENCODERS["vaapi"] = "GPU Intel (VAAPI)"
+_CODECS = {"x264": "libx264", "nvenc": "h264_nvenc", "amf": "h264_amf", "vaapi": "h264_vaapi"}
 _working = {}
 _working_lock = threading.Lock()
+
+
+def vaapi_device():
+    """El primer dispositivo de render de la placa de video (/dev/dri/renderD128), o None."""
+    try:
+        found = sorted(p for p in Path("/dev/dri").iterdir() if p.name.startswith("renderD"))
+    except OSError:
+        return None
+    return str(found[0]) if found else None
+
+
+def _vaapi_args(filters=""):
+    """Sube los cuadros (NV12) a la placa: los filtros de recorte y escala van antes, en la CPU."""
+    return ["-vaapi_device", vaapi_device() or "/dev/dri/renderD128",
+            "-vf", (filters + "," if filters else "") + "format=nv12,hwupload"]
 
 
 def encoder_works(ffmpeg, encoder):
@@ -72,22 +90,43 @@ def encoder_works(ffmpeg, encoder):
     (un driver viejo o una placa de otra marca lo listan y después fallan al abrirlo)."""
     with _working_lock:
         if encoder not in _working:
-            try:
-                result = subprocess.run(
-                    [ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=s=256x256:r=25:d=0.2",
-                     "-c:v", _CODECS[encoder], "-f", "null", "-"],
-                    capture_output=True, timeout=20, creationflags=_NO_WINDOW)
-                _working[encoder] = result.returncode == 0
-            except Exception:
+            if encoder == "vaapi" and vaapi_device() is None:
                 _working[encoder] = False
+                return False
+            # Intel tiene dos drivers VAAPI: el nuevo (iHD) en Debian no comprime en algunos chips
+            # de 2016-2018 (Wyse 5070, NUC viejos) y el clásico (i965) sí. Se prueba el que elige
+            # el sistema y, si falla, el clásico; el que ande queda para los ffmpeg de las salidas.
+            drivers = [None, "i965"] if encoder == "vaapi" and not os.environ.get("LIBVA_DRIVER_NAME") else [None]
+            _working[encoder] = False
+            for driver in drivers:
+                env = dict(os.environ, LIBVA_DRIVER_NAME=driver) if driver else None
+                try:
+                    result = subprocess.run(
+                        [ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=s=256x256:r=25:d=0.2"]
+                        + (_vaapi_args() if encoder == "vaapi" else [])
+                        + ["-c:v", _CODECS[encoder], "-f", "null", "-"],
+                        capture_output=True, timeout=20, creationflags=_NO_WINDOW, env=env)
+                except Exception:
+                    continue
+                if result.returncode == 0:
+                    _working[encoder] = True
+                    if driver:
+                        os.environ["LIBVA_DRIVER_NAME"] = driver
+                        log.info("Placa de video: se usa el driver VAAPI %s", driver)
+                    break
         return _working[encoder]
 
 
 def resolve_encoder(ffmpeg, encoder):
-    """El codificador elegido; "auto" usa NVENC si esta PC lo tiene y si no la CPU."""
+    """El codificador elegido; "auto" usa la placa de video si esta PC tiene una que sirva
+    (NVIDIA y, en Linux, Intel por VAAPI) y si no la CPU."""
     if encoder in ENCODERS:
         return encoder
-    return "nvenc" if ffmpeg and encoder_works(ffmpeg, "nvenc") else "x264"
+    if ffmpeg:
+        for candidate in ("nvenc", "vaapi"):
+            if candidate in ENCODERS and encoder_works(ffmpeg, candidate):
+                return candidate
+    return "x264"
 
 
 def safe_label(target):
@@ -114,8 +153,8 @@ PROFILES = ("auto", "baseline", "main", "high")
 LEVELS = ("auto", "3.1", "4.0", "4.1", "4.2", "5.0", "5.1", "5.2")
 PRESETS = {"x264": ("ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow"),
            "nvenc": ("p1", "p2", "p3", "p4", "p5", "p6", "p7"),
-           "amf": ("speed", "balanced", "quality")}
-DEFAULT_PRESET = {"x264": "veryfast", "nvenc": "p4", "amf": None}
+           "amf": ("speed", "balanced", "quality"), "vaapi": ()}
+DEFAULT_PRESET = {"x264": "veryfast", "nvenc": "p4", "amf": None, "vaapi": None}
 ASPECTS = {"original": None, "16:9": 16 / 9, "4:3": 4 / 3, "1:1": 1.0, "9:16": 9 / 16}
 
 
@@ -175,6 +214,13 @@ def encoder_args(ffmpeg, fmt, target, video_kbps=6000, audio_kbps=192, extra=(),
             args += ["-rc", "cbr", "-b:v", rate, "-maxrate", rate, "-bufsize", rate, "-g", gop]
             args += ["-filler_data", "1"] if strict else []
             args += ["-enforce_hrd", "1"] if nal else []
+        elif choice == "vaapi":
+            user_filters = any(a in ("-vf", "-filter:v", "-filter_complex") for a in extra)
+            args += _vaapi_args(filters) if not user_filters else _vaapi_args()[:2]
+            filters = ""        # ya van en el -vf de arriba
+            args += ["-c:v", "h264_vaapi", "-rc_mode", "CBR" if strict or nal else "VBR",
+                     "-b:v", rate, "-maxrate", rate, "-bufsize", rate if strict or nal else f"{video_kbps * 2}k",
+                     "-g", gop]
         else:
             # Sin -tune zerolatency: obliga a x264 a codificar por franjas, mucho más lento a 50/60 fps.
             args += ["-c:v", "libx264", "-preset", preset, "-pix_fmt", "yuv420p", "-b:v", rate, "-maxrate", rate,
@@ -184,7 +230,8 @@ def encoder_args(ffmpeg, fmt, target, video_kbps=6000, audio_kbps=192, extra=(),
             args += ["-keyint_min", gop, "-sc_threshold", "0"] if aligned else []
         profile, level, threads = options.get("profile"), options.get("level"), int(options.get("threads") or 0)
         if profile in PROFILES[1:]:
-            args += ["-profile:v", "constrained_baseline" if (choice, profile) == ("amf", "baseline") else profile]
+            args += ["-profile:v", "constrained_baseline" if (choice, profile) in (("amf", "baseline"), ("vaapi", "baseline"))
+                     else profile]
         if level in LEVELS[1:]:
             fitted = fit_level(level, width, height, fmt.fps)
             if fitted != level:

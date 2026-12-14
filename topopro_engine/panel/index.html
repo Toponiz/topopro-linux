@@ -182,6 +182,11 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 
 <dialog id="dlgConfig">
   <h3 style="margin-top:0">Configurar</h3>
+  <label for="vFmt">Resolución y cuadros por segundo</label><select id="vFmt"></select>
+  <label for="vEnc">Codificador del stream y la grabación</label><select id="vEnc"><option>Buscando…</option></select>
+  <small id="vNote" style="display:block;margin-top:6px;color:var(--muted,#8a94a6)"></small>
+  <div class="row" style="margin-top:10px"><button class="go" id="saveVideo">Guardar video</button></div>
+  <hr style="border-color:var(--border);margin:16px 0">
   <label for="sUrl">Stream principal · servidor (rtmp://…)</label><input id="sUrl">
   <label for="sKey">Clave de stream (se guarda; no se muestra)</label><input id="sKey" type="password" placeholder="(sin cambiar)">
   <label for="sKbps">Calidad del video en kbps (480p: 1500–2500 · 720p: 3000–4500 · 1080p: 4500–6000)</label>
@@ -444,6 +449,43 @@ $("#scanDev").onclick = async () => {
 $("#bConfig").onclick = () => {
   $("#sUrl").value = state ? state.streams[0].url : ""; $("#sKey").value = "";
   $("#sKbps").value = state ? state.videoKbps : ""; $("#dlgConfig").showModal();
+  loadVideo();
+};
+let video = null;
+async function loadVideo() {
+  const fmt = $("#vFmt"), enc = $("#vEnc");
+  fmt.innerHTML = state ? `<option>${state.format}</option>` : "";
+  enc.innerHTML = "<option>Buscando la placa de video…</option>"; enc.disabled = true;
+  try {
+    const r = await fetch("/video", {cache: "no-store"});
+    if (!r.ok) throw new Error("error " + r.status);
+    video = await r.json();
+  } catch (e) { $("#vNote").textContent = "No se pudo leer la configuración de video."; return; }
+  fmt.innerHTML = video.formats.map(f => `<option${f === video.format ? " selected" : ""}>${f}</option>`).join("");
+  fmt.disabled = !video.canRestart;
+  enc.innerHTML = `<option value="auto">Automático (ahora: ${video.auto})</option>` + video.encoders.map(e =>
+    `<option value="${e.key}"${e.works ? "" : " disabled"}>${e.label}${e.works ? "" : " · no disponible"}</option>`).join("");
+  enc.value = video.encoder; if (!enc.value) enc.value = "auto"; enc.disabled = false;
+  noteVideo();
+}
+function noteVideo() {
+  if (!video) return;
+  $("#vNote").textContent = !video.canRestart ? "El formato se cambia en la ventana del motor."
+    : $("#vFmt").value !== video.format ? "Al guardar, el motor se reinicia (unos 10 segundos): corta lo que esté al aire, el stream y la grabación."
+    : "El codificador vale desde el próximo stream o grabación.";
+}
+$("#vFmt").onchange = noteVideo;
+$("#saveVideo").onclick = async () => {
+  if (!video) return;
+  const change = $("#vFmt").value !== video.format;
+  if (change && !confirm(`¿Pasar a ${$("#vFmt").value}? El motor se reinicia y corta lo que esté al aire.`)) return;
+  try {
+    const r = await post("/video", {format: $("#vFmt").value, encoder: $("#vEnc").value});
+    if (!r.reinicia) { toast("Video guardado"); video.encoder = $("#vEnc").value; return; }
+    $("#dlgConfig").close(); toast("Reiniciando el motor en " + $("#vFmt").value + "…");
+    // Se espera a que el motor vuelva; la sesión se pierde al reiniciar, así que pide entrar de nuevo.
+    setTimeout(() => location.reload(), 12000);
+  } catch (e) { toast(e.message, true); }
 };
 $("#closeCfg").onclick = () => $("#dlgConfig").close();
 $("#saveStream").onclick = async () => {

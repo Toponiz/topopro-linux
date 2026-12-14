@@ -17,6 +17,11 @@ apt-get install -y -q python3 python3-venv python3-pip ffmpeg xvfb xauth curl fo
     libxdamage1 libxrandr2 libxtst6 libxshmfence1 libxkbfile1 v4l-utils
 # El nombre de la librería de sonido cambió en Debian 13 (Chromium la pide aunque no suene nada).
 apt-get install -y -q libasound2t64 2>/dev/null || apt-get install -y -q libasound2
+# Compresión por la placa de video (VAAPI), si hay: Intel nuevo (iHD), Intel hasta 2018 (i965) y AMD (Mesa).
+# El motor prueba cuál anda y la elige solo ("Automático" en Configurar).
+for driver in intel-media-va-driver i965-va-driver mesa-va-drivers vainfo; do
+    apt-get install -y -q "$driver" >/dev/null 2>&1 || true
+done
 
 echo "== Usuario del servicio"
 if ! id topopro-engine >/dev/null 2>&1; then
