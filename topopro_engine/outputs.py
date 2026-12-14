@@ -85,35 +85,67 @@ def _vaapi_args(filters=""):
             "-vf", (filters + "," if filters else "") + "format=nv12,hwupload"]
 
 
+_LIBVA_FORCED = os.environ.get("LIBVA_DRIVER_NAME")     # si el que instala lo fijó, se respeta
+_vaapi_setups = {}
+
+
+def _vaapi_setup(ffmpeg, width, height, fps):
+    """(driver, modo de control de kbps) con el que el chip comprime a ese tamaño, o None.
+
+    Intel tiene dos drivers VAAPI y en Debian el nuevo (iHD) no controla los kbps en los chips
+    de 2016-2018 (Wyse 5070, NUC viejos): abre, pero falla en cuanto se le pide un -b:v. El
+    clásico (i965) sí. Por eso se prueba con kbps de verdad, al tamaño real, con los dos drivers."""
+    key = (width, height, round(float(fps), 3))
+    with _working_lock:
+        if key in _vaapi_setups:
+            return _vaapi_setups[key]
+        found = None
+        if vaapi_device() is not None:
+            base = {k: v for k, v in os.environ.items() if k != "LIBVA_DRIVER_NAME"}
+            drivers = [_LIBVA_FORCED] if _LIBVA_FORCED else [None, "i965"]
+            for driver in drivers:
+                env = dict(base, LIBVA_DRIVER_NAME=driver) if driver else base
+                for mode, maxrate in (("CBR", "2000k"), ("VBR", "3000k")):
+                    try:
+                        result = subprocess.run(
+                            [ffmpeg, "-v", "error", "-f", "lavfi", "-i", f"color=s={width}x{height}:r={float(fps):g}:d=0.5"]
+                            + _vaapi_args()
+                            + ["-c:v", "h264_vaapi", "-rc_mode", mode, "-b:v", "2000k", "-maxrate", maxrate,
+                               "-bufsize", "4000k", "-g", "50", "-f", "null", "-"],
+                            capture_output=True, timeout=20, creationflags=_NO_WINDOW, env=env)
+                    except Exception:
+                        continue
+                    if result.returncode == 0:
+                        found = (driver, mode)
+                        break
+                    log.debug("VAAPI %s/%s no sirve: %s", driver or "por defecto", mode,
+                              result.stderr.decode("utf-8", "replace").strip()[-200:])
+                if found:
+                    break
+            if found:
+                log.info("Placa de video (VAAPI) a %dx%d: driver %s, kbps %s", width, height,
+                         found[0] or "por defecto", found[1])
+            else:
+                log.warning("La placa de video no puede comprimir %dx%d con kbps fijos: se usa la CPU", width, height)
+        _vaapi_setups[key] = found
+        return found
+
+
 def encoder_works(ffmpeg, encoder):
     """Prueba real de codificación: que el encoder figure en la lista no alcanza
     (un driver viejo o una placa de otra marca lo listan y después fallan al abrirlo)."""
+    if encoder == "vaapi":
+        return _vaapi_setup(ffmpeg, 854, 480, 25) is not None
     with _working_lock:
         if encoder not in _working:
-            if encoder == "vaapi" and vaapi_device() is None:
+            try:
+                result = subprocess.run(
+                    [ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=s=256x256:r=25:d=0.2",
+                     "-c:v", _CODECS[encoder], "-f", "null", "-"],
+                    capture_output=True, timeout=20, creationflags=_NO_WINDOW)
+                _working[encoder] = result.returncode == 0
+            except Exception:
                 _working[encoder] = False
-                return False
-            # Intel tiene dos drivers VAAPI: el nuevo (iHD) en Debian no comprime en algunos chips
-            # de 2016-2018 (Wyse 5070, NUC viejos) y el clásico (i965) sí. Se prueba el que elige
-            # el sistema y, si falla, el clásico; el que ande queda para los ffmpeg de las salidas.
-            drivers = [None, "i965"] if encoder == "vaapi" and not os.environ.get("LIBVA_DRIVER_NAME") else [None]
-            _working[encoder] = False
-            for driver in drivers:
-                env = dict(os.environ, LIBVA_DRIVER_NAME=driver) if driver else None
-                try:
-                    result = subprocess.run(
-                        [ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=s=256x256:r=25:d=0.2"]
-                        + (_vaapi_args() if encoder == "vaapi" else [])
-                        + ["-c:v", _CODECS[encoder], "-f", "null", "-"],
-                        capture_output=True, timeout=20, creationflags=_NO_WINDOW, env=env)
-                except Exception:
-                    continue
-                if result.returncode == 0:
-                    _working[encoder] = True
-                    if driver:
-                        os.environ["LIBVA_DRIVER_NAME"] = driver
-                        log.info("Placa de video: se usa el driver VAAPI %s", driver)
-                    break
         return _working[encoder]
 
 
@@ -203,6 +235,15 @@ def encoder_args(ffmpeg, fmt, target, video_kbps=6000, audio_kbps=192, extra=(),
     if not any(a in ("-c:v", "-codec:v", "-vcodec") for a in extra):
         rate = f"{video_kbps}k"
         choice = resolve_encoder(ffmpeg, encoder)
+        setup = None
+        if choice == "vaapi":
+            setup = _vaapi_setup(ffmpeg, width, height, fmt.fps) if ffmpeg else None
+            if setup is None:
+                choice = "x264"         # el chip no puede a este tamaño: mejor CPU que un stream muerto
+            elif setup[0]:
+                os.environ["LIBVA_DRIVER_NAME"] = setup[0]      # lo hereda el ffmpeg de la salida
+            elif not _LIBVA_FORCED:
+                os.environ.pop("LIBVA_DRIVER_NAME", None)
         preset = options.get("preset") if options.get("preset") in PRESETS[choice] else DEFAULT_PRESET[choice]
         strict, nal, aligned = (bool(options.get(k)) for k in ("strict_cbr", "nal_cbr", "keyframe_aligned"))
         if choice == "nvenc":
@@ -218,9 +259,13 @@ def encoder_args(ffmpeg, fmt, target, video_kbps=6000, audio_kbps=192, extra=(),
             user_filters = any(a in ("-vf", "-filter:v", "-filter_complex") for a in extra)
             args += _vaapi_args(filters) if not user_filters else _vaapi_args()[:2]
             filters = ""        # ya van en el -vf de arriba
-            args += ["-c:v", "h264_vaapi", "-rc_mode", "CBR" if strict or nal else "VBR",
-                     "-b:v", rate, "-maxrate", rate, "-bufsize", rate if strict or nal else f"{video_kbps * 2}k",
-                     "-g", gop]
+            if setup[1] == "CBR":
+                args += ["-c:v", "h264_vaapi", "-rc_mode", "CBR", "-b:v", rate, "-maxrate", rate,
+                         "-bufsize", rate if strict or nal else f"{video_kbps * 2}k", "-g", gop]
+            else:
+                # VBR con techo: el máximo tiene que ser mayor que el promedio o el driver no abre.
+                args += ["-c:v", "h264_vaapi", "-rc_mode", "VBR", "-b:v", rate, "-maxrate", f"{video_kbps * 3 // 2}k",
+                         "-bufsize", f"{video_kbps * 2}k", "-g", gop]
         else:
             # Sin -tune zerolatency: obliga a x264 a codificar por franjas, mucho más lento a 50/60 fps.
             args += ["-c:v", "libx264", "-preset", preset, "-pix_fmt", "yuv420p", "-b:v", rate, "-maxrate", rate,
@@ -346,8 +391,8 @@ class FFmpegOutput(_QueuedOutput):
         command += encoder_args(self._ffmpeg, fmt, self.target, video_kbps, audio_kbps, extra, encoder, options)
         command.append(self.target)
         manual = any(a in ("-c:v", "-codec:v", "-vcodec") for a in extra)
-        log.info("Codificador de video: %s", "el de Parámetros FFmpeg" if manual
-                 else ENCODERS[resolve_encoder(self._ffmpeg, encoder)])
+        used = next((key for key, codec in _CODECS.items() if codec in command), "x264")
+        log.info("Codificador de video: %s", "el de Parámetros FFmpeg" if manual else ENCODERS.get(used, used))
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.PIPE,
                                    creationflags=_NO_WINDOW)
         threading.Thread(target=self._read_errors, args=(process,), daemon=True).start()
