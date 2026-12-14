@@ -91,6 +91,15 @@ def main(argv=None):
     except OSError as exc:
         api_server = None
         log.warning("No se pudo abrir la API HTTP en el puerto %s: %s", port, exc)
+    # Playout con "Motor: Engine" le habla al 8089 (en Windows el 8088 es de vMix). En el servidor no hay
+    # vMix: el mismo motor atiende también ahí, así anda con cualquiera de los dos motores elegidos.
+    api_server_2 = None
+    if api_server is not None and port == 8088:
+        try:
+            api_server_2 = HttpApiServer(api, listen_host(host), 8089)
+            log.info("API HTTP también en el puerto 8089 (Playout con motor Engine)")
+        except OSError as exc:
+            log.warning("No se pudo abrir la API HTTP en el puerto 8089: %s", exc)
     tcp_port = config["tcp_port"] if options.tcp is None else options.tcp
     tcp_server = None
     if api_server is not None and tcp_port:
@@ -152,7 +161,7 @@ def main(argv=None):
 
     code = app.exec()
     save()
-    for server in (panel_server, tcp_server, api_server):
+    for server in (panel_server, tcp_server, api_server, api_server_2):
         if server is not None:
             server.shutdown()
     api.scripts.stop_all()
