@@ -177,7 +177,7 @@ class AudioConverter:
         key = (frame.format.name, frame.layout.name, frame.sample_rate)
         if key != self._key:
             graph = av.filter.Graph()
-            graph.threads = 1
+            _single_thread(graph)
             nodes = [graph.add_abuffer(sample_rate=frame.sample_rate, format=frame.format.name,
                                        layout=frame.layout.name, channels=len(frame.layout.channels),
                                        time_base=frame.time_base),
@@ -201,6 +201,15 @@ def decoder_threads(width, height, fps):
     """Hilos del decodificador según el peso del video, medido en "1080p a 30 cuadros"."""
     load = (width or 1920) * (height or 1080) * (fps or 30.0) / (1920 * 1080 * 30.0)
     return next((threads for limit, threads in DECODER_THREADS if load <= limit + 0.01), 6)
+
+
+def _single_thread(graph):
+    """Filtro sin hilos propios. PyAV viejo (el 14 de Debian, que usa el FFmpeg del sistema) no
+    tiene la opción: ahí el filtro queda con los hilos de fábrica, que también anda."""
+    try:
+        graph.threads = 1
+    except AttributeError:
+        pass
 
 
 _hw = {"checked": False, "accel": None, "logged": False}
@@ -677,7 +686,7 @@ class FFmpegProducer:
             if not rgb and fmt.name == "yuv420p" and not frame.interlaced_frame:
                 return [frame]
             graph = av.filter.Graph()
-            graph.threads = 1       # sin hilos propios del filtro: ya corre en el de decodificación
+            _single_thread(graph)   # sin hilos propios del filtro: ya corre en el de decodificación
             nodes = [graph.add_buffer(width=frame.width, height=frame.height, format=fmt,
                                       time_base=frame.time_base or self._stream_tb or Fraction(1, 1000))]
             # NV12 progresivo (lo que devuelve la placa de video): solo cambia el orden de los

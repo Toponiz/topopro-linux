@@ -85,12 +85,19 @@ def main(argv=None):
     api.data.start()
 
     host, port = parse_endpoint(options.api or config["api"])
-    try:
-        api_server = HttpApiServer(api, listen_host(host), port)
-        log.info("API HTTP en %s", ", ".join(api_addresses(port)))
-    except OSError as exc:
-        api_server = None
-        log.warning("No se pudo abrir la API HTTP en el puerto %s: %s", port, exc)
+    api_server = None
+    # Al reiniciar, el motor anterior puede tardar unos segundos en soltar el puerto: se reintenta.
+    for attempt in range(10):
+        try:
+            api_server = HttpApiServer(api, listen_host(host), port)
+            log.info("API HTTP en %s", ", ".join(api_addresses(port)))
+            break
+        except OSError as exc:
+            if attempt == 9:
+                log.error("No se pudo abrir la API HTTP en el puerto %s: %s (Playout no va a poder manejar el motor)",
+                          port, exc)
+            else:
+                time.sleep(2)
     # Playout con "Motor: Engine" le habla al 8089 (en Windows el 8088 es de vMix). En el servidor no hay
     # vMix: el mismo motor atiende también ahí, así anda con cualquiera de los dos motores elegidos.
     api_server_2 = None

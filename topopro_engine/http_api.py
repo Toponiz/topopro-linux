@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import hmac
 import ipaddress
+import os
 import logging
 import random
 import re
@@ -1289,7 +1290,10 @@ class _Handler(BaseHTTPRequestHandler):
 
 class HttpApiServer(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = False   # en Windows, reutilizar dejaría abrir un puerto que ya usa otro programa
+    # En Windows, reutilizar dejaría abrir un puerto que ya usa otro programa. En Linux no (eso es
+    # SO_REUSEPORT): solo evita que, al reiniciar, las conexiones recién cerradas de Playout dejen el
+    # puerto "ocupado" un minuto y el motor arranque sin API.
+    allow_reuse_address = os.name != "nt"
 
     def __init__(self, api, host, port):
         super().__init__((host, port), _Handler)

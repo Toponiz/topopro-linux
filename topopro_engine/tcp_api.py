@@ -23,6 +23,7 @@ tiene que ser "AUTH contraseña" (→ AUTH OK); vMix no la tiene: es propio de T
 from __future__ import annotations
 
 import logging
+import os
 import socketserver
 import threading
 import xml.etree.ElementTree as ET
@@ -207,7 +208,9 @@ class _Client(socketserver.StreamRequestHandler):
 
 class TcpApiServer(socketserver.ThreadingTCPServer):
     daemon_threads = True
-    allow_reuse_address = False     # en Windows dejaría abrir un puerto que ya usa otro programa (vMix)
+    # En Windows dejaría abrir un puerto que ya usa otro programa (vMix); en Linux solo evita la espera
+    # de un minuto tras reiniciar (ver HttpApiServer).
+    allow_reuse_address = os.name != "nt"
 
     def __init__(self, api, http_server, host, port):
         super().__init__((host, port), _Client)
