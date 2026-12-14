@@ -203,6 +203,30 @@ def decoder_threads(width, height, fps):
     return next((threads for limit, threads in DECODER_THREADS if load <= limit + 0.01), 6)
 
 
+_hw = {"checked": False, "accel": None, "logged": False}
+
+
+def _hwaccel():
+    """Linux: decodificar los videos en el chip de video (VAAPI: Intel/AMD) en vez de la CPU.
+    Los cuadros vuelven a memoria ya decodificados (NV12), así que lo demás no cambia. Si el
+    chip no puede con un archivo (perfil raro, 10 bits...), FFmpeg sigue por software.
+    TOPOPRO_DECODIFICAR_PLACA=0 en /etc/default/topopro-engine lo apaga."""
+    if not _hw["checked"]:
+        _hw["checked"] = True
+        if LINUX and os.environ.get("TOPOPRO_DECODIFICAR_PLACA", "1") != "0":
+            try:
+                from av.codec.hwaccel import HWAccel, hwdevices_available
+                devices = sorted(p for p in Path("/dev/dri").glob("renderD*"))
+                if "vaapi" in hwdevices_available() and devices:
+                    _hw["accel"] = HWAccel(device_type="vaapi", device=str(devices[0]),
+                                           allow_software_fallback=True)
+                else:
+                    log.info("Sin decodificación por placa de video (VAAPI no disponible)")
+            except Exception as exc:
+                log.info("Sin decodificación por placa de video: %s", exc)
+    return _hw["accel"]
+
+
 def _protocol_options(path):
     """Opciones de FFmpeg según el protocolo. UDP: puerto compartido (al reconectar, la conexión
     nueva abre aunque la vieja todavía no lo soltó: medido, vuelve en 0,3 s en vez de 2 s) y un
@@ -451,8 +475,20 @@ class FFmpegProducer:
             # En vivo: hasta 10 s para abrir, y 4 s sin datos en una lectura la cortan. Así una
             # conexión trabada suelta pronto el puerto que necesita la reconexión.
             try:
-                container = av.open(self.path, timeout=(10, LIVE_READ_TIMEOUT) if self.live else None,
-                                    options=_protocol_options(self.path))
+                container = None
+                accel = _hwaccel()
+                if accel is not None:
+                    try:
+                        container = av.open(self.path, timeout=(10, LIVE_READ_TIMEOUT) if self.live else None,
+                                            options=_protocol_options(self.path), hwaccel=accel)
+                    except av.error.ProtocolNotFoundError:
+                        raise
+                    except Exception as exc:
+                        log.warning("No se pudo abrir %s con la placa de video (%s): se usa la CPU",
+                                    _hide_secrets(self.path), exc)
+                if container is None:
+                    container = av.open(self.path, timeout=(10, LIVE_READ_TIMEOUT) if self.live else None,
+                                        options=_protocol_options(self.path))
             except av.error.ProtocolNotFoundError:
                 if "://" not in self.path:
                     raise
@@ -468,6 +504,9 @@ class FFmpegProducer:
             video.thread_type = "AUTO"
             video.codec_context.thread_count = decoder_threads(video.codec_context.width,
                                                                video.codec_context.height, self.fps)
+            if getattr(video.codec_context, "is_hwaccel", False) and not _hw["logged"]:
+                _hw["logged"] = True
+                log.info("Los videos se decodifican en la placa de video (VAAPI)")
         self._frame_dur = 1.0 / self.fps
         self._streams = [s for s in (video, audio) if s is not None]
         self._stream_tb = video.time_base if video is not None else None
@@ -641,7 +680,9 @@ class FFmpegProducer:
             graph.threads = 1       # sin hilos propios del filtro: ya corre en el de decodificación
             nodes = [graph.add_buffer(width=frame.width, height=frame.height, format=fmt,
                                       time_base=frame.time_base or self._stream_tb or Fraction(1, 1000))]
-            if not rgb:
+            # NV12 progresivo (lo que devuelve la placa de video): solo cambia el orden de los
+            # planos; el desentrelazador sobra y en un procesador chico cuesta.
+            if not rgb and not (fmt.name == "nv12" and not frame.interlaced_frame):
                 nodes.append(graph.add("yadif", "mode=0:deint=1"))
             nodes.append(graph.add("format", "pix_fmts=" + ("rgba" if rgb else "yuv420p")))
             nodes.append(graph.add("buffersink"))

@@ -187,6 +187,10 @@ PRESETS = {"x264": ("ultrafast", "superfast", "veryfast", "faster", "fast", "med
            "nvenc": ("p1", "p2", "p3", "p4", "p5", "p6", "p7"),
            "amf": ("speed", "balanced", "quality"), "vaapi": ()}
 DEFAULT_PRESET = {"x264": "veryfast", "nvenc": "p4", "amf": None, "vaapi": None}
+if sys.platform.startswith("linux"):
+    # Servidores chicos (mini PC, nube): superfast gasta casi la mitad de CPU que veryfast y a 480p/720p
+    # con los kbps de un stream la diferencia de imagen casi no se ve. Se puede elegir otro en la configuración.
+    DEFAULT_PRESET["x264"] = "superfast"
 ASPECTS = {"original": None, "16:9": 16 / 9, "4:3": 4 / 3, "1:1": 1.0, "9:16": 9 / 16}
 
 
