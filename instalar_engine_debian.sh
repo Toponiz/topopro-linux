@@ -46,15 +46,16 @@ if [ ! -x "$DESTINO/venv/bin/python" ]; then python3 -m venv "$DESTINO/venv"; fi
 "$DESTINO/venv/bin/pip" install -q --upgrade pip
 "$DESTINO/venv/bin/pip" install -q --upgrade PySide6 moderngl av numpy Pillow openpyxl
 
-# El PyAV de pip trae su propio FFmpeg, sin VAAPI (placa de video Intel/AMD) ni SRT. Si hay placa,
-# se prueba el de Debian (python3-av, con el FFmpeg del sistema): si decodifica en la placa, el motor
-# usa ese; si no, queda el de pip. TOPOPRO_PYAV=pip en el comando de instalación lo evita.
+# El PyAV de pip trae su propio FFmpeg, sin VAAPI (placa de video Intel/AMD) ni SRT. Con
+# TOPOPRO_PYAV=sistema se prueba el de Debian (python3-av, con el FFmpeg del sistema) para decodificar
+# en la placa. EN PRUEBA: en una Wyse 5070 decodificaba pero el motor bajaba a 14 fps y sin audio,
+# así que de fábrica queda el de pip.
 CFG="$DESTINO/venv/pyvenv.cfg"
 usar_pyav_pip() {
     sed -i 's/^include-system-site-packages = true/include-system-site-packages = false/' "$CFG"
     "$DESTINO/venv/bin/python" -c "import av" 2>/dev/null || "$DESTINO/venv/bin/pip" install -q av
 }
-if [ "${TOPOPRO_PYAV:-sistema}" != "pip" ] && ls /dev/dri/renderD* >/dev/null 2>&1; then
+if [ "${TOPOPRO_PYAV:-pip}" = "sistema" ] && ls /dev/dri/renderD* >/dev/null 2>&1; then
     echo "== Placa de video: probando PyAV con el FFmpeg del sistema"
     if apt-get install -y -q python3-av >/dev/null 2>&1 && /usr/bin/python3 "$ORIGEN/linux/probar_pyav_vaapi.py"; then
         "$DESTINO/venv/bin/pip" uninstall -y -q av
